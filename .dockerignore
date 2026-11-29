@@ -1,0 +1,8 @@
+.git
+**/node_modules
+**/.turbo
+**/.svelte-kit
+apps/web/build
+apps/api/bin
+apps/compute/target
+e2e

@@ -1,0 +1,52 @@
+@import 'tailwindcss';
+/* Inter with its optical-size axis: opsz 32 is the Inter Display cut. */
+@import '@fontsource-variable/inter/opsz.css';
+
+/*
+ * Design tokens. Colours are OKLCH and must stay inside the sRGB gamut.
+ * The default Tailwind palette is removed so only these tokens can be used.
+ * `pnpm check` tests every token against WCAG 2.2 AAA contrast; see
+ * scripts/check-contrast.ts, and add a pair there for each new token.
+ */
+@theme {
+	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--font-display: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--font-display--font-variation-settings: 'opsz' 32;
+
+	--color-*: initial;
+	--color-canvas: oklch(98.4% 0.003 265);
+	--color-surface: oklch(100% 0 0);
+	--color-ink: oklch(20% 0.02 265);
+	--color-ink-muted: oklch(42% 0.025 265);
+	--color-border: oklch(55% 0.02 265);
+	--color-accent: oklch(43% 0.17 265);
+	--color-accent-strong: oklch(35% 0.15 265);
+	--color-on-accent: oklch(100% 0 0);
+	--color-focus: oklch(43% 0.17 265);
+	--color-danger: oklch(43% 0.16 27);
+}
+
+@layer base {
+	html {
+		background-color: var(--color-canvas);
+		color: var(--color-ink);
+	}
+
+	/* WCAG 2.4.13 Focus Appearance (AAA): at least 2px thick and 3:1 against its surroundings. */
+	:focus-visible {
+		outline: 3px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+
+	/* WCAG 2.3.3 Animation from Interactions (AAA). */
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+			transition-duration: 0.01ms !important;
+			scroll-behavior: auto !important;
+		}
+	}
+}

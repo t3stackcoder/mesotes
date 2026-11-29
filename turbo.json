@@ -1,0 +1,13 @@
+{
+	"$schema": "https://turborepo.com/schema.json",
+	"tasks": {
+		"build": {
+			"outputs": ["build/**", ".svelte-kit/**"]
+		},
+		"check": {},
+		"dev": {
+			"cache": false,
+			"persistent": true
+		}
+	}
+}

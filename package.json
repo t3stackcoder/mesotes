@@ -1,0 +1,17 @@
+{
+  "name": "mesotes",
+  "private": true,
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "check": "turbo run check",
+    "test:e2e": "docker compose up --build --wait --detach && pnpm --filter e2e test"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.13"
+  }
+}

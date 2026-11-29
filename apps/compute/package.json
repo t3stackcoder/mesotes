@@ -1,0 +1,9 @@
+{
+	"name": "compute",
+	"private": true,
+	"scripts": {
+		"dev": "cargo run",
+		"build": "cargo build --release",
+		"check": "cargo clippy --all-targets -- -D warnings"
+	}
+}
