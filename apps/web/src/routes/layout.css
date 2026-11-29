@@ -3,10 +3,12 @@
 @import '@fontsource-variable/inter/opsz.css';
 
 /*
- * Design tokens. Colours are OKLCH and must stay inside the sRGB gamut.
- * The default Tailwind palette is removed so only these tokens can be used.
- * `pnpm check` tests every token against WCAG 2.2 AAA contrast; see
- * scripts/check-contrast.ts, and add a pair there for each new token.
+ * Design tokens. Every colour is a shade from Tailwind's own palette, named
+ * beside it, under a name that says what it is for. The palette itself is
+ * removed so only these tokens can be used. Dark is the default theme; the
+ * light theme in the base layer overrides every colour. `pnpm check` tests
+ * both themes against WCAG 2.2 AAA contrast; see scripts/check-contrast.ts,
+ * and add a pair there for each new token.
  */
 @theme {
 	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
@@ -14,28 +16,128 @@
 	--font-display--font-variation-settings: 'opsz' 32;
 
 	--color-*: initial;
-	--color-canvas: oklch(98.4% 0.003 265);
-	--color-surface: oklch(100% 0 0);
-	--color-ink: oklch(20% 0.02 265);
-	--color-ink-muted: oklch(42% 0.025 265);
-	--color-border: oklch(55% 0.02 265);
-	--color-accent: oklch(43% 0.17 265);
-	--color-accent-strong: oklch(35% 0.15 265);
-	--color-on-accent: oklch(100% 0 0);
-	--color-focus: oklch(43% 0.17 265);
-	--color-danger: oklch(43% 0.16 27);
+	--color-canvas: oklch(12.9% 0.042 264.695); /* slate-950 */
+	--color-surface: oklch(20.8% 0.042 265.755); /* slate-900 */
+	--color-ink: oklch(98.4% 0.003 247.858); /* slate-50 */
+	--color-ink-muted: oklch(86.9% 0.022 252.894); /* slate-300 */
+	--color-border: oklch(55.4% 0.046 257.417); /* slate-500 */
+	/*
+	 * On the dark page the colours are Tailwind's soft 300 shades. Its 400
+	 * shades, the usual choice on dark, are neon against a canvas this deep.
+	 */
+	--color-accent: oklch(82.8% 0.111 230.318); /* sky-300 */
+	--color-accent-strong: oklch(90.1% 0.058 230.902); /* sky-200 */
+	--color-on-accent: oklch(12.9% 0.042 264.695); /* slate-950 */
+	--color-focus: oklch(82.8% 0.111 230.318); /* sky-300 */
+	/* Scene colours, for graphics only: they are not held to text contrast. */
+	--color-emerald: oklch(84.5% 0.143 164.978); /* emerald-300 */
+	--color-teal: oklch(85.5% 0.138 181.071); /* teal-300 */
+	--color-violet: oklch(81.1% 0.111 293.571); /* violet-300 */
+	--color-rose: oklch(81% 0.117 11.638); /* rose-300 */
+	--color-fuchsia: oklch(83.3% 0.145 321.434); /* fuchsia-300 */
+
+	/* The one easing curve every scene on the landing page moves with. */
+	--ease-scene: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
 @layer base {
 	html {
 		background-color: var(--color-canvas);
 		color: var(--color-ink);
+		color-scheme: dark;
+		/*
+		 * One neutral scrollbar for both themes. It sits outside the theme
+		 * switch's cross-fade, so one that followed the theme would flip at
+		 * once. The thumb is slate-500, which is over 4:1 against either canvas.
+		 */
+		scrollbar-color: oklch(55.4% 0.046 257.417) transparent;
+	}
+
+	/*
+	 * The header is sticky and 4.25rem tall. Anchors and focused elements in
+	 * the page stop below it, so it never covers them (WCAG 2.4.12 Focus Not
+	 * Obscured). This is a margin on the content and not scroll padding on the
+	 * page, because padding would count the header's own controls as hidden
+	 * and scroll the page whenever one of them took focus.
+	 */
+	:where(main, main *) {
+		scroll-margin-top: 5rem;
+	}
+
+	/* Greek uses the system font, so one word in the footer doesn't cost a 30 KB font file. */
+	:lang(grc) {
+		font-family: ui-sans-serif, system-ui, sans-serif;
+	}
+
+	/* Chosen with the theme cookie; see src/hooks.server.ts. */
+	html[data-theme='light'] {
+		color-scheme: light;
+		--color-canvas: oklch(98.4% 0.003 247.858); /* slate-50 */
+		--color-surface: oklch(100% 0 0); /* white */
+		--color-ink: oklch(20.8% 0.042 265.755); /* slate-900 */
+		--color-ink-muted: oklch(37.2% 0.044 257.287); /* slate-700 */
+		--color-border: oklch(55.4% 0.046 257.417); /* slate-500 */
+		--color-accent: oklch(44.3% 0.11 240.79); /* sky-800 */
+		--color-accent-strong: oklch(39.1% 0.09 240.876); /* sky-900 */
+		--color-on-accent: oklch(100% 0 0); /* white */
+		--color-focus: oklch(44.3% 0.11 240.79); /* sky-800 */
+		/* On the light page they are the deep 800 shades, for the same reason. */
+		--color-emerald: oklch(43.2% 0.095 166.913); /* emerald-800 */
+		--color-teal: oklch(43.7% 0.078 188.216); /* teal-800 */
+		--color-violet: oklch(43.2% 0.232 292.759); /* violet-800 */
+		--color-rose: oklch(45.5% 0.188 13.697); /* rose-800 */
+		--color-fuchsia: oklch(45.2% 0.211 324.591); /* fuchsia-800 */
+	}
+
+	/*
+	 * A scene draws in the accent. `data-hue` on it, or on any part of it,
+	 * swaps the accent for one of the scene colours.
+	 */
+	[data-hue='emerald'] {
+		--color-accent: var(--color-emerald);
+	}
+
+	[data-hue='teal'] {
+		--color-accent: var(--color-teal);
+	}
+
+	[data-hue='violet'] {
+		--color-accent: var(--color-violet);
+	}
+
+	[data-hue='rose'] {
+		--color-accent: var(--color-rose);
+	}
+
+	[data-hue='fuchsia'] {
+		--color-accent: var(--color-fuchsia);
+	}
+
+	/*
+	 * The theme switch cross-fades the whole page; see switchTheme in
+	 * +layout.svelte. A fade is a change of colour, not movement, so it runs
+	 * with reduced motion too, where an instant flip would be a flash.
+	 */
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation-duration: 0.5s;
+		animation-timing-function: var(--ease-scene);
 	}
 
 	/* WCAG 2.4.13 Focus Appearance (AAA): at least 2px thick and 3:1 against its surroundings. */
 	:focus-visible {
 		outline: 3px solid var(--color-focus);
 		outline-offset: 2px;
+	}
+
+	/*
+	 * WCAG 2.2.2 Pause, Stop, Hide: the header's switch pauses every scene.
+	 * Scenes that are out of view pause too, so they cost nothing. Important,
+	 * because each scene's own styles sit outside this layer and would win.
+	 */
+	html:has(#pause-motion:checked) [data-scene] *,
+	[data-scene][data-offscreen] * {
+		animation-play-state: paused !important;
 	}
 
 	/* WCAG 2.3.3 Animation from Interactions (AAA). */
