@@ -1,10 +1,22 @@
-use axum::{Json, Router, extract::Path, http::StatusCode, routing::get};
+use std::sync::Arc;
+
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    routing::get,
+};
 use serde::Serialize;
+use tokio::sync::Semaphore;
 
 /// Largest accepted input: 2^53 - 1, the largest integer a JavaScript client
 /// can represent exactly. Trial division up to its square root (~9.5e7) keeps
 /// the worst case well under a second.
 const MAX_N: u64 = (1 << 53) - 1;
+
+/// Numbers from here up are heavy work. Below it, trial division takes at
+/// most 2^15 steps, which is quick enough to do in place.
+const HEAVY_FROM: u64 = 1 << 32;
 
 #[derive(Serialize)]
 struct Factorization {
@@ -17,9 +29,16 @@ async fn main() {
         .map_or(Ok(8081), |port| port.parse())
         .expect("PORT must be a port number");
 
+    // At most one heavy job per core runs at a time, and the rest wait their
+    // turn. Without the limit a burst of heavy jobs all run at once, each one
+    // slower for it, and starve the light work too.
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let heavy_lanes = Arc::new(Semaphore::new(cores));
+
     let app = Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/v1/factors/{n}", get(factors));
+        .route("/v1/factors/{n}", get(factors))
+        .with_state(heavy_lanes);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port))
         .await
@@ -28,17 +47,34 @@ async fn main() {
     axum::serve(listener, app).await.expect("server error");
 }
 
-async fn factors(Path(n): Path<u64>) -> Result<Json<Factorization>, (StatusCode, String)> {
+async fn factors(
+    State(heavy_lanes): State<Arc<Semaphore>>,
+    Path(n): Path<u64>,
+) -> Result<Json<Factorization>, (StatusCode, String)> {
     if !(2..=MAX_N).contains(&n) {
         return Err((
             StatusCode::BAD_REQUEST,
             format!("n must be a whole number from 2 to {MAX_N}"),
         ));
     }
-    // Factorizing is CPU-bound, so keep it off the async worker threads.
-    let factors = tokio::task::spawn_blocking(move || prime_factors(n))
+    // Light work never queues behind heavy work.
+    if n < HEAVY_FROM {
+        return Ok(Json(Factorization {
+            factors: prime_factors(n),
+        }));
+    }
+    let lane = heavy_lanes
+        .acquire_owned()
         .await
-        .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
+        .expect("the semaphore is never closed");
+    // Heavy work is CPU-bound, so it stays off the async worker threads. The
+    // job keeps its lane until it ends, even if the caller has stopped waiting.
+    let factors = tokio::task::spawn_blocking(move || {
+        let _lane = lane;
+        prime_factors(n)
+    })
+    .await
+    .map_err(|err| (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()))?;
     Ok(Json(Factorization { factors }))
 }
 

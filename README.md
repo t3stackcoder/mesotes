@@ -11,9 +11,14 @@ A pnpm + Turborepo monorepo.
 
 Postgres 19 and Redis 8 run in Docker (`compose.yaml`).
 
-The web app serves the landing page. The API answers from Redis, then Postgres, and asks `compute`
-only when both miss; it saves computed answers to Postgres and Redis. The web app reaches the API
-through `API_URL`, though no page calls it yet.
+The web app serves the landing page, whose form asks the API for the prime factors of a number.
+The API answers from Redis, then Postgres, and asks `compute` only when both miss; it saves computed
+answers to Postgres and Redis.
+
+- **Redis is optional.** The API waits at most 100 ms for it, then goes on without it, and it starts without it. Postgres is the record: the API needs it to start, and to answer anything Redis doesn't hold.
+- **Heavy work takes turns.** `compute` runs at most one heavy job per core and queues the rest. Light jobs skip the queue.
+- **The web app is the one door in.** `compose.yaml` publishes its port and no other.
+- **Every service restarts** if it fails.
 
 ## Prerequisites
 
@@ -24,7 +29,8 @@ Node 24+, pnpm 10, Go 1.27, Rust (stable), and Docker.
 ```sh
 pnpm install
 
-docker compose up -d postgres redis   # databases for local development
+# databases for local development, published on 127.0.0.1
+docker compose -f compose.yaml -f compose.dev.yaml up -d postgres redis
 pnpm dev                              # web :5173, api :8080, compute :8081
 
 pnpm build                            # build every app
@@ -36,7 +42,11 @@ pnpm test:e2e                         # build and start the whole stack in Docke
 docker compose down                   # stop the stack (add -v to delete Postgres data)
 ```
 
-The Docker stack serves the web app on http://localhost:3000. Ports bind to `127.0.0.1` only.
+The Docker stack serves the web app on http://localhost:3000, bound to `127.0.0.1`. Nothing here
+puts it on the internet: there is no deployment configuration yet.
+
+[CI](.github/workflows/ci.yml) runs `pnpm check` and `pnpm test:e2e` on every push to `main` and
+every pull request.
 
 ## Design tokens and fonts
 
@@ -61,8 +71,12 @@ The tokens are in [apps/web/src/routes/layout.css](apps/web/src/routes/layout.cs
 
 The page sells what the stack does for a product and its visitors. It has to behave the way it says the stack behaves, so it keeps to these rules:
 
-- **Its claims are true of the code.** Each section describes something the stack does today.
-- **Its numbers are measured.** The figures under the hero come from the visitor's own browser, for that page load. A figure the browser can't supply is left out.
+- **Its claims are true of the running stack.** Each section describes something the stack does today, and the e2e tests hold it to that: [e2e/stack.spec.ts](e2e/stack.spec.ts) stops Redis and restarts the API without it.
+- **It lets the visitor check.** The form near the end asks the stack for the prime factors of a number, and shows where the answer came from and how long the stack took.
+  - It works without JavaScript: the form posts, and the page comes back at the form.
+  - With JavaScript the answer arrives in place, and the keyboard focus stays where it was.
+- **Its numbers are measured.** The figures under the hero come from the visitor's own browser, for that page load. A figure the browser can't supply is left out. The time beside an answer is measured by the web server, around its request to the API.
+- **It arrives compressed.** [src/hooks.server.ts](apps/web/src/hooks.server.ts) gzips each rendered page, which adapter-node leaves alone.
 - **A refresh is seamless.** SvelteKit restores the scroll position only once its scripts have started, which would paint the top of the page first. The layout hands restoration back to the browser as the page leaves, so the server-rendered page is in the right place from its first frame.
 - **Its motion is CSS only.** Each section has a looping scene in [src/lib/scenes](apps/web/src/lib/scenes): an inline SVG with its keyframes.
   - Only `transform` and `opacity` animate, and no script runs per frame.
@@ -80,7 +94,7 @@ The target is WCAG 2.2 at levels A, AA and AAA. Three things enforce it:
   - any token is in no contrast pair;
   - the light theme doesn't override exactly the dark theme's tokens;
   - any text pair is below 7:1, or any non-text pair is below 3:1.
-- **The e2e tests** run axe-core in both themes with every WCAG A, AA and AAA rule, plus best practices.
+- **The e2e tests** run axe-core in both themes with every WCAG A, AA and AAA rule, plus best practices. They also work every control from the keyboard, in reading order.
 - **The base styles** provide:
   - a 3px focus ring;
   - reduced motion when the user asks for it (nothing on the landing page then moves);
@@ -90,4 +104,4 @@ The target is WCAG 2.2 at levels A, AA and AAA. Three things enforce it:
   - a sticky header that is opaque, and that anchors and focused elements stop below;
   - button outlines in forced-colors mode.
 
-Automated checks catch only part of WCAG. Keyboard, screen reader and zoom testing are still manual.
+Automated checks catch only part of WCAG. Screen reader and zoom testing are still manual.

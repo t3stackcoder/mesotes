@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
+	import { enhance } from '$app/forms';
 	import Detour from '#lib/scenes/Detour.svelte';
 	import Lanes from '#lib/scenes/Lanes.svelte';
 	import OneDoor from '#lib/scenes/OneDoor.svelte';
@@ -8,6 +9,9 @@
 	import Reach from '#lib/scenes/Reach.svelte';
 	import Ready from '#lib/scenes/Ready.svelte';
 	import Remembered from '#lib/scenes/Remembered.svelte';
+	import type { PageProps } from './$types';
+
+	let { form }: PageProps = $props();
 
 	// `hue` is the scene colour a section's picture is drawn in; see `data-hue`
 	// in layout.css. Without one, it is drawn in the accent.
@@ -28,7 +32,7 @@
 		{
 			id: 'load',
 			heading: 'Heavy work never holds up the line.',
-			body: "Hard jobs run in a lane of their own at full speed. One visitor's big request never slows another's small one.",
+			body: "Hard jobs get a lane of their own and take their turn in it. One visitor's big request never slows another's small one.",
 			Scene: Lanes,
 			hue: 'violet'
 		},
@@ -54,6 +58,14 @@
 			hue: 'fuchsia'
 		}
 	];
+
+	// Where the stack found an answer, in the page's own words: `compute` is the
+	// Rust service, `cache` is Redis and `database` is Postgres.
+	const sources = {
+		compute: 'to work it out fresh',
+		cache: 'to answer from fast memory',
+		database: 'to answer from permanent memory'
+	};
 
 	// The proof under the hero: this page load's real figures, read from the
 	// browser's own timings. A figure the browser can't supply is left out,
@@ -197,6 +209,86 @@
 			</div>
 		</section>
 	{/each}
+
+	<!--
+		The stack itself, live: the form asks the API, and the answer says where it
+		came from and how long the stack took. Without JavaScript the form posts
+		and the page comes back at this section.
+	-->
+	<section id="try" class="py-24 lg:py-32">
+		<div class="rise mx-auto max-w-2xl">
+			<h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+				Ask it something hard.
+			</h2>
+			<p class="mt-6 max-w-prose text-lg text-ink-muted">
+				Give Mesotes a whole number, and it finds the prime numbers that multiply to make it. The
+				first time, it has to work the answer out. Ask again, and it answers from memory.
+			</p>
+
+			<form
+				method="POST"
+				action="#try"
+				class="mt-10"
+				use:enhance={() => {
+					// SvelteKit moves the focus to the top of the page after an action,
+					// as a new page would. This answer arrives in place, so the focus
+					// goes back to where it was.
+					const focused = document.activeElement;
+					return async ({ update }) => {
+						await update({ reset: false, invalidateAll: false });
+						if (focused instanceof HTMLElement) focused.focus();
+					};
+				}}
+			>
+				<label for="n" class="block font-medium">Number</label>
+				<p id="n-hint" class="mt-1 text-sm text-ink-muted">
+					A whole number from 2 to 9007199254740991.
+				</p>
+				<div class="mt-3 flex flex-wrap gap-3">
+					<!--
+						`defaultValue`, not `value`: the server fills in the number that was
+						asked, and the page leaves alone whatever the visitor has typed,
+						including anything typed before its scripts arrived.
+					-->
+					<input
+						id="n"
+						name="n"
+						required
+						inputmode="numeric"
+						autocomplete="off"
+						defaultValue={form?.n ?? ''}
+						aria-describedby={form?.error ? 'n-hint n-error' : 'n-hint'}
+						aria-invalid={form?.error ? true : undefined}
+						class="h-11 min-w-0 flex-1 rounded-md border border-border bg-surface px-3 tabular-nums"
+					/>
+					<!-- The transparent border shows as the button outline in forced-colors mode. -->
+					<button
+						class="h-11 rounded-md border border-transparent bg-accent px-5 font-medium text-on-accent hover:bg-accent-strong"
+					>
+						Find its factors
+					</button>
+				</div>
+			</form>
+
+			<!-- The height is reserved, so the closing section doesn't move when an answer arrives. -->
+			<div role="status" class="mt-8 min-h-36">
+				{#if form?.error}
+					<p id="n-error" class="font-medium">{form.error}</p>
+				{:else if form?.factors}
+					<p class="text-sm text-ink-muted">The prime factors of {form.n}</p>
+					<p class="font-display text-2xl font-semibold tabular-nums">
+						{form.factors.join(' × ')}
+					</p>
+					<p class="mt-4 text-sm text-ink-muted">
+						<strong class="block font-display text-2xl font-semibold text-ink tabular-nums">
+							{milliseconds(form.took)}
+						</strong>
+						{sources[form.source]}
+					</p>
+				{/if}
+			</div>
+		</div>
+	</section>
 
 	<section class="py-32 text-center lg:py-48">
 		<h2 class="rise font-display text-4xl font-semibold tracking-tight text-balance sm:text-6xl">

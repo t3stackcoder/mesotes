@@ -1,6 +1,10 @@
 // Command api is the public HTTP API. It answers prime factorizations from
 // the Redis cache, then Postgres, and asks the Rust compute service only when
 // both miss. Responses are compressed when the client accepts it.
+//
+// Postgres is the record: the API needs it to start and to answer anything
+// Redis doesn't hold. Redis is only a faster copy, so the API starts and
+// answers without it.
 package main
 
 import (
@@ -25,6 +29,9 @@ const (
 	// maxN is 2^53 - 1, the largest integer a JavaScript client can represent exactly.
 	maxN     = 1<<53 - 1
 	cacheTTL = time.Hour
+	// cacheTimeout is the longest a request waits on Redis, which answers in
+	// about a millisecond when it is well. Past this the request goes on without it.
+	cacheTimeout = 100 * time.Millisecond
 )
 
 const schema = `CREATE TABLE IF NOT EXISTS factorizations (
@@ -71,11 +78,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("redis: %w", err)
 	}
+	// Without this the client ignores a context's deadline while it reads and writes.
+	redisOptions.ContextTimeoutEnabled = true
 	cache := redis.NewClient(redisOptions)
 	defer cache.Close()
-	if err := cache.Ping(ctx).Err(); err != nil {
-		return fmt.Errorf("redis: %w", err)
-	}
 
 	computeURL, err := url.Parse(env("COMPUTE_URL", "http://localhost:8081"))
 	if err != nil {
@@ -137,11 +143,13 @@ func (s *server) factorize(ctx context.Context, n int64) (factorization, error) 
 		if factors, err = s.computeFactors(ctx, n); err != nil {
 			return factorization{}, err
 		}
+		// The answer is right whether or not it is saved, so a failed save
+		// costs only the next request for n, which computes it again.
 		_, err = s.db.Exec(ctx,
 			`INSERT INTO factorizations (n, factors) VALUES ($1, $2) ON CONFLICT (n) DO NOTHING`,
 			n, factors)
 		if err != nil {
-			return factorization{}, fmt.Errorf("postgres: %w", err)
+			log.Printf("postgres save %d: %v", n, err)
 		}
 	case err != nil:
 		return factorization{}, fmt.Errorf("postgres: %w", err)
@@ -151,9 +159,11 @@ func (s *server) factorize(ctx context.Context, n int64) (factorization, error) 
 	return factorization{N: n, Factors: factors, Source: source}, nil
 }
 
-// cacheGet reports a miss when Redis fails, so a Redis outage slows
-// requests down instead of failing them.
+// cacheGet reports a miss when Redis fails or is slow, so a Redis outage
+// costs each request at most cacheTimeout here and again in cacheSet.
 func (s *server) cacheGet(ctx context.Context, key string) ([]int64, bool) {
+	ctx, cancel := context.WithTimeout(ctx, cacheTimeout)
+	defer cancel()
 	cached, err := s.cache.Get(ctx, key).Bytes()
 	if err != nil {
 		if !errors.Is(err, redis.Nil) {
@@ -170,6 +180,8 @@ func (s *server) cacheGet(ctx context.Context, key string) ([]int64, bool) {
 }
 
 func (s *server) cacheSet(ctx context.Context, key string, factors []int64) {
+	ctx, cancel := context.WithTimeout(ctx, cacheTimeout)
+	defer cancel()
 	encoded, err := json.Marshal(factors)
 	if err == nil {
 		err = s.cache.Set(ctx, key, encoded, cacheTTL).Err()

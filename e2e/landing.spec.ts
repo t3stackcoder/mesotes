@@ -1,18 +1,11 @@
-import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { expectNoAxeViolations } from './axe.ts';
 
 /**
  * The most compressed JavaScript the landing page may load, in bytes. The
  * framework is about 40 KB of it and the page about 4 KB.
  */
 const SCRIPT_BUDGET = 45 * 1024;
-
-async function expectNoAxeViolations(page: Page) {
-	const { violations } = await new AxeBuilder({ page })
-		.withTags(['wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-		.analyze();
-	expect(violations).toEqual([]);
-}
 
 /** Headless Chromium draws nothing until a frame is asked for. */
 const nextFrame = (page: Page) =>
@@ -154,6 +147,63 @@ test('the theme switch cross-fades', async ({ page }) => {
 	await expect.poll(fading).toBe(true);
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	await expect.poll(fading).toBe(false);
+});
+
+test('every control works from the keyboard, in reading order', async ({ page }) => {
+	await page.goto('/');
+	// Before the page has hydrated, the theme switch would reload it and lose the focus.
+	await expect(page.getByText('in total')).toBeVisible();
+
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('link', { name: 'Skip to main content' })).toBeFocused();
+
+	await page.keyboard.press('Tab');
+	const pause = page.getByRole('switch', { name: 'Pause animations' });
+	await expect(pause).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(pause).toBeChecked();
+
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+	await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeFocused();
+
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('link', { name: 'See what makes it fast' })).toBeFocused();
+
+	await page.keyboard.press('Tab');
+	const number = page.getByLabel('Number');
+	await expect(number).toBeFocused();
+	await page.keyboard.type('360');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('status')).toContainText('2 × 2 × 2 × 3 × 3 × 5');
+	// The answer arrives in place, so the keyboard is still where it was.
+	await expect(number).toBeFocused();
+
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('button', { name: 'Find its factors' })).toBeFocused();
+});
+
+test('a number typed before the scripts arrive is still there when they do', async ({ page }) => {
+	await page.route('**/*.js', async (route) => {
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+		await route.continue();
+	});
+	await page.goto('/', { waitUntil: 'commit' });
+	const number = page.getByLabel('Number');
+	await number.fill('360');
+	// The figures show the page has hydrated.
+	await expect(page.getByText('in total')).toBeVisible();
+	await expect(number).toHaveValue('360');
+});
+
+test('the skip link leads past the header to the page', async ({ page }) => {
+	await page.goto('/');
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('link', { name: 'See what makes it fast' })).toBeFocused();
 });
 
 test.describe('with reduced motion', () => {

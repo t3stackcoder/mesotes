@@ -1,7 +1,12 @@
 name: mesotes
 
-# Ports bind to 127.0.0.1 only. Postgres and Redis are published so `pnpm dev`
-# can use them; the API and compute service are reachable only through the web app.
+# The web app is the one door in: it is the only service with a published
+# port, and that port binds to 127.0.0.1. Everything else is reachable only
+# from inside the stack's network. compose.dev.yaml publishes Postgres and
+# Redis as well, for `pnpm dev`.
+#
+# Every service restarts if it fails. The API needs Postgres to start, so it
+# waits for it; it does not wait for Redis, which it can run without.
 
 x-healthcheck: &healthcheck
   interval: 10s
@@ -12,12 +17,11 @@ x-healthcheck: &healthcheck
 services:
   postgres:
     image: postgres:19
+    restart: unless-stopped
     environment:
       POSTGRES_USER: mesotes
       POSTGRES_PASSWORD: mesotes
       POSTGRES_DB: mesotes
-    ports:
-      - 127.0.0.1:5432:5432
     volumes:
       # Postgres 18+ images keep data under /var/lib/postgresql/<major>/docker.
       - postgres-data:/var/lib/postgresql
@@ -28,8 +32,7 @@ services:
 
   redis:
     image: redis:8
-    ports:
-      - 127.0.0.1:6379:6379
+    restart: unless-stopped
     healthcheck:
       <<: *healthcheck
       test: [CMD, redis-cli, ping]
@@ -39,6 +42,7 @@ services:
       context: .
       dockerfile: apps/compute/Dockerfile
     init: true
+    restart: unless-stopped
     healthcheck:
       <<: *healthcheck
       test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1:8081/healthz]
@@ -48,14 +52,13 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     init: true
+    restart: unless-stopped
     environment:
       DATABASE_URL: postgres://mesotes:mesotes@postgres:5432/mesotes
       REDIS_URL: redis://redis:6379
       COMPUTE_URL: http://compute:8081
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       compute:
         condition: service_healthy
@@ -67,6 +70,7 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
     environment:
       API_URL: http://api:8080
       # The public origin, used for CSRF checks; adapter-node assumes https without it.
