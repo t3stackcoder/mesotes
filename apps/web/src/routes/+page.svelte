@@ -75,18 +75,20 @@
 	let weight = $state<number>();
 
 	$effect(() => {
-		const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
-		if (navigation?.responseStart) answered = navigation.responseStart - navigation.requestStart;
+		// Read together, so the figures appear together: one arriving later would
+		// push the others aside. They wait for the first paint, and for the page
+		// to finish loading, when the sizes of its files are complete.
+		const measure = () => {
+			const [paint] = performance.getEntriesByName('first-contentful-paint');
+			if (!paint || document.readyState !== 'complete') return;
+			paints.disconnect();
 
-		const paints = new PerformanceObserver((list) => {
-			const [paint] = list.getEntriesByName('first-contentful-paint');
-			if (paint) painted = paint.startTime;
-		});
-		paints.observe({ type: 'paint', buffered: true });
-
-		// Compressed sizes of the document and every file it loaded, which are
-		// only complete once the page has finished loading.
-		const weigh = () => {
+			const [navigation] = performance.getEntriesByType(
+				'navigation'
+			) as PerformanceNavigationTiming[];
+			if (navigation?.responseStart) answered = navigation.responseStart - navigation.requestStart;
+			painted = paint.startTime;
+			// Compressed sizes of the document and every file it loaded.
 			const files = [
 				...performance.getEntriesByType('navigation'),
 				...performance.getEntriesByType('resource')
@@ -94,12 +96,13 @@
 			const bytes = files.reduce((total, file) => total + file.encodedBodySize, 0);
 			if (bytes > 0) weight = bytes;
 		};
-		if (document.readyState === 'complete') weigh();
-		else window.addEventListener('load', weigh, { once: true });
+		const paints = new PerformanceObserver(measure);
+		paints.observe({ type: 'paint', buffered: true });
+		window.addEventListener('load', measure, { once: true });
 
 		return () => {
 			paints.disconnect();
-			window.removeEventListener('load', weigh);
+			window.removeEventListener('load', measure);
 		};
 	});
 
@@ -129,7 +132,9 @@
 		The hero fills the first screen below the header, which is 4.25rem tall.
 		Its text does not animate in: it is there on the first frame.
 	-->
-	<section class="grid min-h-[calc(100svh-4.25rem)] items-center gap-12 py-16 lg:grid-cols-2">
+	<section
+		class="side-by-side grid min-h-[calc(100svh-4.25rem)] items-center gap-12 py-16 lg:grid-cols-2"
+	>
 		<div>
 			<p class="font-medium tracking-wide text-accent">The Mesotes stack</p>
 			<h1
@@ -191,7 +196,10 @@
 	</section>
 
 	{#each benefits as { id, heading, body, Scene, hue }, index (id)}
-		<section {id} class="grid items-center gap-12 py-24 lg:grid-cols-2 lg:gap-x-20 lg:py-32">
+		<section
+			{id}
+			class="side-by-side grid items-center gap-12 py-24 lg:grid-cols-2 lg:gap-x-20 lg:py-32"
+		>
 			<div class={['rise', index % 2 === 1 && 'lg:order-2']}>
 				<h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
 					{heading}
@@ -301,6 +309,17 @@
 </div>
 
 <style>
+	/*
+	 * A browser paints what it has, and a page can stall partway through
+	 * arriving. These sections centre their two columns on each other, so one
+	 * drawn half-built would move when the rest of it came. Each stays hidden
+	 * until the section after it has begun to arrive, and so appears whole.
+	 * Not `:last-child`, which browsers don't match while a page is arriving.
+	 */
+	.side-by-side:not(:has(+ section)) {
+		visibility: hidden;
+	}
+
 	@media (prefers-reduced-motion: no-preference) {
 		.proof {
 			animation: appear 0.4s ease-out;

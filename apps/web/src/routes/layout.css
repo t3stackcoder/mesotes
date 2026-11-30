@@ -1,6 +1,22 @@
 @import 'tailwindcss';
-/* Inter with its optical-size axis: opsz 32 is the Inter Display cut. */
-@import '@fontsource-variable/inter/opsz.css';
+
+/*
+ * Inter with its optical-size axis: opsz 32 is the Inter Display cut. Only
+ * the Latin file is declared, so every other script uses the system font.
+ *
+ * `optional`: the font is used only if it is there for the first paint.
+ * Swapping it in later would re-wrap the text and move the page. A visitor
+ * whose connection can't deliver it in time sees the system font on that
+ * visit, and Inter from the next, when it is in their cache.
+ */
+@font-face {
+	font-family: 'Inter Variable';
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: optional;
+	src: url('@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2')
+		format('woff2-variations');
+}
 
 /*
  * Design tokens. Every colour is a shade from Tailwind's own palette, named
@@ -51,6 +67,12 @@
 		 * once. The thumb is slate-500, which is over 4:1 against either canvas.
 		 */
 		scrollbar-color: oklch(55.4% 0.046 257.417) transparent;
+		/*
+		 * Its space is kept from the start. The hero fills the first screen
+		 * exactly, so on a slow connection it can be painted before the rest of
+		 * the page arrives; the scrollbar would then appear and push it sideways.
+		 */
+		scrollbar-gutter: stable;
 	}
 
 	/*
@@ -62,11 +84,6 @@
 	 */
 	:where(main, main *) {
 		scroll-margin-top: 5rem;
-	}
-
-	/* Greek uses the system font, so one word in the footer doesn't cost a 30 KB font file. */
-	:lang(grc) {
-		font-family: ui-sans-serif, system-ui, sans-serif;
 	}
 
 	/* Chosen with the theme cookie; see src/hooks.server.ts. */
@@ -132,12 +149,20 @@
 
 	/*
 	 * WCAG 2.2.2 Pause, Stop, Hide: the header's switch pauses every scene.
-	 * Scenes that are out of view pause too, so they cost nothing. Important,
-	 * because each scene's own styles sit outside this layer and would win.
+	 * Scenes that are out of view pause too, so they cost nothing.
+	 *
+	 * Both set a property on the scene, which its parts inherit. One rule from
+	 * `html:has()` down to every part would have the browser restyle the whole
+	 * page each time anything was added to it. Important, because each scene's
+	 * own styles sit outside this layer and would win.
 	 */
-	html:has(#pause-motion:checked) [data-scene] *,
-	[data-scene][data-offscreen] * {
-		animation-play-state: paused !important;
+	html:has(#pause-motion:checked) [data-scene],
+	[data-scene][data-offscreen] {
+		--scene-play-state: paused;
+	}
+
+	[data-scene] * {
+		animation-play-state: var(--scene-play-state, running) !important;
 	}
 
 	/* WCAG 2.3.3 Animation from Interactions (AAA). */

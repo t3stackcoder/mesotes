@@ -1,3 +1,5 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from './axe.ts';
 
@@ -17,6 +19,32 @@ async function scrollThroughSections(page: Page) {
 		await nextFrame(page);
 		await nextFrame(page);
 	}
+}
+
+/** Records every layout shift from the page's first frame. Call it before the page loads. */
+const recordShifts = (page: Page) =>
+	page.addInitScript(() => {
+		const shifts: number[] = [];
+		new PerformanceObserver((list) => {
+			for (const entry of list.getEntries()) {
+				shifts.push((entry as PerformanceEntry & { value: number }).value);
+			}
+		}).observe({ type: 'layout-shift', buffered: true });
+		Object.assign(window, { shifts });
+	});
+
+const recordedShifts = (page: Page) =>
+	page.evaluate(() => (window as unknown as { shifts: number[] }).shifts);
+
+/** Holds the font back, as a slow connection would, until the returned function is called. */
+async function holdFont(page: Page) {
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route('**/*.woff2', async (route) => {
+		await held;
+		await route.continue();
+	});
+	return release;
 }
 
 /** How many scene animations are running, across the whole page. */
@@ -84,17 +112,70 @@ test('the hero shows the figures the browser measured for this page', async ({ p
 	]);
 });
 
-test('the page stays inside its performance budget', async ({ page }) => {
-	await page.addInitScript(() => {
-		const shifts: number[] = [];
-		new PerformanceObserver((list) => {
-			for (const entry of list.getEntries()) {
-				shifts.push((entry as PerformanceEntry & { value: number }).value);
-			}
-		}).observe({ type: 'layout-shift', buffered: true });
-		Object.assign(window, { shifts });
-	});
+test('the figures wait for the page to finish loading, and appear together', async ({ page }) => {
+	const releaseFont = await holdFont(page);
+	await page.goto('/', { waitUntil: 'commit' });
+	// The scenes out of view are marked once the page has hydrated.
+	await expect(page.locator('[data-offscreen]').first()).toBeAttached();
 
+	const figures = page.locator('main section').first().getByRole('listitem');
+	await expect(figures).toHaveCount(0);
+	releaseFont();
+	await expect(figures).toHaveCount(3);
+});
+
+test('a font that arrives after the first paint moves nothing', async ({ page }) => {
+	await recordShifts(page);
+	const releaseFont = await holdFont(page);
+	await page.goto('/', { waitUntil: 'commit' });
+	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+	await nextFrame(page);
+
+	releaseFont();
+	// The page has finished loading, font included, once the figures show.
+	await expect(page.getByText('in total')).toBeVisible();
+	await nextFrame(page);
+	expect(await recordedShifts(page)).toEqual([]);
+});
+
+test('a section that is still arriving stays hidden until all of it has', async ({
+	page,
+	baseURL
+}) => {
+	// Stands in for a connection that stalls: it passes the site on, but holds
+	// the page back from the hero's scene onwards until `resume` is called.
+	let resume = () => {};
+	const resumed = new Promise<void>((resolve) => (resume = resolve));
+	const server = createServer(async (request, response) => {
+		const upstream = await fetch(new URL(request.url ?? '/', baseURL));
+		const body = Buffer.from(await upstream.arrayBuffer());
+		response.setHeader('content-type', upstream.headers.get('content-type') ?? '');
+		if (request.url !== '/') return response.end(body);
+		const stall = body.indexOf('data-scene', body.indexOf('</h1>'));
+		response.write(body.subarray(0, stall));
+		await resumed;
+		response.end(body.subarray(stall));
+	});
+	await new Promise<void>((resolve) => server.listen(0, resolve));
+
+	try {
+		const { port } = server.address() as AddressInfo;
+		await page.goto(`http://localhost:${port}/`, { waitUntil: 'commit' });
+		// The hero is centred, so shown half-built it would move as the rest of it came.
+		// Found by its tag: a hidden element has no role to be found by.
+		const heading = page.locator('h1');
+		await expect(heading).toBeAttached();
+		await expect(heading).toBeHidden();
+		resume();
+		await expect(heading).toBeVisible();
+	} finally {
+		resume();
+		server.close();
+	}
+});
+
+test('the page stays inside its performance budget', async ({ page }) => {
+	await recordShifts(page);
 	await page.goto('/');
 	await nextFrame(page);
 	// The figures arrive after the first paint, into space that is reserved for them.
@@ -109,7 +190,7 @@ test('the page stays inside its performance budget', async ({ page }) => {
 	expect(scriptBytes).toBeGreaterThan(0);
 	expect(scriptBytes).toBeLessThanOrEqual(SCRIPT_BUDGET);
 
-	expect(await page.evaluate(() => (window as unknown as { shifts: number[] }).shifts)).toEqual([]);
+	expect(await recordedShifts(page)).toEqual([]);
 });
 
 test('a refresh paints the page where it was scrolled to, before any script loads', async ({

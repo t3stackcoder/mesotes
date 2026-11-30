@@ -2,17 +2,16 @@ import type { Handle } from '@sveltejs/kit/hooks';
 import { isTheme, THEME_COOKIE } from '#lib/theme.ts';
 
 // The theme is written into the server-rendered HTML, so the page never
-// flashes the wrong one while scripts load. The Latin font is preloaded as
-// well as the scripts and styles, so the first paint already uses it and no
-// text shifts when it arrives.
+// flashes the wrong one while scripts load. The font is preloaded as well as
+// the scripts: it is used only if it arrives in time for the first paint (see
+// layout.css), and this is its head start.
 export const handle: Handle = async ({ event, resolve }) => {
 	const cookie = event.cookies.get(THEME_COOKIE);
 	const theme = isTheme(cookie) ? cookie : 'dark';
 	event.locals.theme = theme;
 	const response = await resolve(event, {
 		transformPageChunk: ({ html }) => html.replace('%theme%', theme),
-		preload: ({ type, path }) =>
-			type === 'js' || type === 'css' || (type === 'font' && path.includes('inter-latin-opsz'))
+		preload: ({ type }) => type === 'js' || type === 'css' || type === 'font'
 	});
 
 	// adapter-node compresses the files it builds but not the pages it renders,

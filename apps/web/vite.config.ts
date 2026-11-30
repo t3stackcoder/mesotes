@@ -12,7 +12,10 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			// Every stylesheet is written into the page itself, so the first paint
+			// needs the document and nothing else.
+			inlineStyleThreshold: Infinity
 		})
 	]
 });

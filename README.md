@@ -64,8 +64,8 @@ The tokens are in [apps/web/src/routes/layout.css](apps/web/src/routes/layout.cs
 - **Fonts:** Inter is self-hosted from `@fontsource-variable/inter` with its optical-size axis.
   - `font-sans` is Inter. Its optical size follows the font size.
   - `font-display` is Inter Display (`opsz` 32).
-  - The Latin file is preloaded ([src/hooks.server.ts](apps/web/src/hooks.server.ts)), so the first paint already uses it.
-  - Greek text uses the system font, so one word doesn't cost a 30 KB font file.
+  - It is used only if it is there for the first paint (`font-display: optional`), because swapping it in later re-wraps the text and moves the page. It is preloaded ([src/hooks.server.ts](apps/web/src/hooks.server.ts)) to give it the best chance. A visitor whose connection can't deliver it in time sees the system font on that visit, and Inter from the next.
+  - Only the Latin file is declared. Other scripts, such as the Greek word in the footer, use the system font.
 
 ## Landing page
 
@@ -76,14 +76,20 @@ The page sells what the stack does for a product and its visitors. It has to beh
   - It works without JavaScript: the form posts, and the page comes back at the form.
   - With JavaScript the answer arrives in place, and the keyboard focus stays where it was.
 - **Its numbers are measured.** The figures under the hero come from the visitor's own browser, for that page load. A figure the browser can't supply is left out. The time beside an answer is measured by the web server, around its request to the API.
+- **It paints from one request.** The styles are written into the page ([vite.config.ts](apps/web/vite.config.ts)), so the first paint needs the document and nothing else.
 - **It arrives compressed.** [src/hooks.server.ts](apps/web/src/hooks.server.ts) gzips each rendered page, which adapter-node leaves alone.
+- **Once painted, it doesn't move.**
+  - A font that arrives late is not swapped in (see Fonts above).
+  - A page can stall partway through arriving, and a browser paints what it has. A two-column section stays hidden until the section after it has begun to arrive, so it appears whole and not half-built.
+  - The scrollbar's space is kept from the start, so it can't push the page sideways when the rest of a slowly arriving page makes it appear.
+  - The figures under the hero appear together, once the page has loaded, in space that is kept for them.
 - **A refresh is seamless.** SvelteKit restores the scroll position only once its scripts have started, which would paint the top of the page first. The layout hands restoration back to the browser as the page leaves, so the server-rendered page is in the right place from its first frame.
 - **Its motion is CSS only.** Each section has a looping scene in [src/lib/scenes](apps/web/src/lib/scenes): an inline SVG with its keyframes.
   - Only `transform` and `opacity` animate, and no script runs per frame.
   - A scene's drawn state is a complete picture, because that is what a paused or reduced-motion visitor sees.
   - Scenes carry no text and are hidden from assistive technology. The copy beside each one says everything.
   - Section entrances follow the scroll position (`animation-timeline: view()`). Text moves but never fades, so it can't rest at low contrast.
-- **It has a budget,** which the e2e tests enforce: at most 45 KB of compressed JavaScript, and no layout shift.
+- **It has a budget,** which the e2e tests enforce: at most 45 KB of compressed JavaScript, and no layout shift, even when the font arrives late.
 
 ## Accessibility
 
