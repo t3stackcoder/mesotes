@@ -1,35 +1,11 @@
 <script lang="ts">
-	import { tick } from 'svelte';
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
-	import type { Theme } from '#lib/theme.ts';
+	import AccentPicker from '#lib/theme/AccentPicker.svelte';
+	import ThemeSwitch from '#lib/theme/ThemeSwitch.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
-
-	// Follows the server after each navigation, and is set directly by the toggle.
-	let theme = $derived(data.theme);
-	let next: Theme = $derived(theme === 'dark' ? 'light' : 'dark');
-
-	// Without JavaScript the form posts to /theme, which saves the choice and
-	// reloads the page. With it, the two themes cross-fade in place (layout.css
-	// sets the pace) and the same request saves the choice in the background.
-	function switchTheme(event: SubmitEvent & { currentTarget: EventTarget & HTMLFormElement }) {
-		event.preventDefault();
-		const form = event.currentTarget;
-		const body = new FormData(form);
-		const apply = async () => {
-			theme = next;
-			document.documentElement.dataset.theme = theme;
-			// The toggle's own icon changes too, and the fade should end on the finished page.
-			await tick();
-		};
-		// Browsers without view transitions switch at once.
-		if (document.startViewTransition) document.startViewTransition(apply);
-		else apply();
-		// If saving fails (offline, say), the theme still switches for this page.
-		fetch(form.action, { method: 'POST', body, redirect: 'manual' }).catch(() => {});
-	}
 </script>
 
 <svelte:head>
@@ -69,9 +45,20 @@
 				<circle cx="16" cy="16" r="12.5" fill="none" stroke="currentColor" stroke-width="3" />
 				<circle cx="16" cy="16" r="4" fill="currentColor" />
 			</svg>
-			Mesotes
+			<!--
+				Out of sight, though still read out, in a window too narrow for it beside the
+				controls: at 320px wide they leave room for the mark and no more.
+			-->
+			<span class="max-[26rem]:sr-only">Mesotes</span>
 		</p>
-		<div class="flex items-center gap-1">
+		<!--
+			A fixed width, written out as what it holds: the pause switch and the accent button
+			(2.75rem each), the theme switch (8.25rem), and two gaps of 0.25rem. Sized by its
+			contents, it would be drawn narrower if the first paint came before the last of
+			them had arrived, and what was there would then move left. With reduced motion
+			the pause switch is gone, and its width and gap with it.
+		-->
+		<div class="flex w-57 shrink-0 items-center justify-end gap-1 motion-reduce:w-45">
 			<!--
 				A checkbox, so it works without JavaScript: layout.css pauses every
 				scene while it is checked. Hidden with reduced motion, when nothing moves.
@@ -111,33 +98,8 @@
 					<path d="M8 5v14l11-7Z" />
 				</svg>
 			</label>
-			<form method="POST" action="/theme" onsubmit={switchTheme}>
-				<input type="hidden" name="theme" value={next} />
-				<!-- The transparent border shows as the button outline in forced-colors mode. -->
-				<button
-					class="grid size-11 place-items-center rounded-md border border-transparent text-ink-muted hover:text-ink"
-				>
-					<span class="sr-only">Switch to {next} theme</span>
-					<svg
-						aria-hidden="true"
-						viewBox="0 0 24 24"
-						class="size-5"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-					>
-						{#if next === 'light'}
-							<circle cx="12" cy="12" r="4" />
-							<path
-								d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
-							/>
-						{:else}
-							<path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z" />
-						{/if}
-					</svg>
-				</button>
-			</form>
+			<ThemeSwitch chosen={data.theme} />
+			<AccentPicker chosen={data.hue} />
 		</div>
 	</div>
 </header>

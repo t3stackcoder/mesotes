@@ -52,14 +52,14 @@ every pull request.
 
 The tokens are in [apps/web/src/routes/layout.css](apps/web/src/routes/layout.css), in Tailwind's `@theme`.
 
-- **Colours:** every token is a shade from Tailwind's palette under a name that says what it is for: slate for the page and its text, sky for the accent, and five scene colours (emerald, teal, violet, rose, fuchsia) for graphics.
-  - The dark theme uses the soft 300 shades and the light theme the deep 800 shades. The 400 to 600 shades in between are too vivid at this scale.
+- **Colours:** every token is a shade from Tailwind's palette under a name that says what it is for: slate for the page and its text, and six hues (sky, violet, fuchsia, rose, emerald, teal) that the accent can be drawn in.
+  - The dark theme uses the soft 300 shades and the light theme the deep 800 shades. The 400 to 600 shades in between are too vivid at this scale. A token that differs between the themes is written `light-dark(light, dark)`.
   - The palette itself is removed, so only tokens can be used: `bg-canvas`, `text-ink`, `bg-accent`, and so on.
-  - A scene draws in the accent. `data-hue` swaps the accent for a scene colour.
+  - The accent is sky until the visitor picks another hue with the accent picker in the header. `data-hue` names the hue: on `<html>` it is the visitor's choice, and on a scene of the landing page it is the scene's own colour.
   - Tailwind's palette reaches past sRGB into Display P3, so the contrast check tests each pair both as written and as an sRGB screen clips it.
-- **Themes:** dark is the default, in `@theme`. The light theme overrides every colour in `html[data-theme='light']`.
-  - A `theme` cookie holds the choice. [src/hooks.server.ts](apps/web/src/hooks.server.ts) writes it into the server-rendered HTML, so the page never flashes the wrong theme.
-  - The toggle is a form that posts to `/theme`, so it works without JavaScript. With JavaScript, the two themes cross-fade in place over half a second, and the choice is saved in the background.
+- **Themes:** dark is the default. The switch in the header offers System, Light and Dark, and System follows the visitor's device.
+  - A `theme` cookie and a `hue` cookie hold the choices. [src/hooks.server.ts](apps/web/src/hooks.server.ts) writes them into the server-rendered HTML, so the page never flashes the wrong theme or hue.
+  - The switch and the accent picker are forms that post to `/theme`, so they work without JavaScript. With JavaScript, the themes cross-fade in place over half a second while the switch's thumb slides across, a hue changes at once, and the choice is saved in the background.
   - The scrollbar keeps one neutral colour in both themes. It sits outside the cross-fade, so one that followed the theme would flip at once.
 - **Fonts:** Inter is self-hosted from `@fontsource-variable/inter` with its optical-size axis.
   - `font-sans` is Inter. Its optical size follows the font size.
@@ -90,6 +90,25 @@ The page sells what the stack does for a product and its visitors. It has to beh
   - Scenes carry no text and are hidden from assistive technology. The copy beside each one says everything.
   - Section entrances follow the scroll position (`animation-timeline: view()`). Text moves but never fades, so it can't rest at low contrast.
 - **It has a budget,** which the e2e tests enforce: at most 45 KB of compressed JavaScript, and no layout shift, even when the font arrives late.
+  - Svelte's and SvelteKit's code is shared by every page, so what one page uses of them, the landing page downloads too. The form parts below name their attributes one by one for that reason: spreading them (`{...rest}`) would add 1.3 KB to this page.
+
+## Forms
+
+[apps/web/src/lib/forms](apps/web/src/lib/forms) holds what a form that saves data is built from. No page of the site uses it yet.
+
+- **`saveForm`** ([save-form.svelte.ts](apps/web/src/lib/forms/save-form.svelte.ts)) is attached to a plain `<form method="POST">`.
+  - Without JavaScript the form posts, and the page comes back with the action's answer.
+  - With JavaScript the form is sent in place, and the visitor is told what a page load could not tell them: that it is on its way, that it is slow, that no answer came.
+  - The fields are left to the browser. Each takes what the server sent as its default, so what is typed before the page's scripts arrive is kept.
+- **`saveAction`** ([server/save-action.ts](apps/web/src/lib/forms/server/save-action.ts)) is the server's half. It reads the fields against a zod schema. Every way an action can end short of saving comes back as a refusal that carries what was typed, and a press that arrives twice is saved once.
+- **`Field`, `Submit` and `Textarea`** are the markup around them: a labelled input with a line kept for its message, a button that shows the form is on its way, and a textarea that keeps its text when the server renders it.
+- **The tests** are in [e2e/forms.spec.ts](e2e/forms.spec.ts). They drive the pages under `/stress/forms`, which exist for them: nothing links there, and they ask not to be indexed. Each page's `+page.server.ts` says what it asks. Together they cover:
+  - each kind of answer, with JavaScript and without it;
+  - a form sent again before its first answer, and seven quick presses of each row of a list;
+  - a connection that fails under a send, an answer that cannot be read, and a server restarted under an open page;
+  - a press that reaches the server twice;
+  - input given before the page's scripts arrive, in a field of every kind;
+  - a form of 500 rows.
 
 ## Accessibility
 
@@ -98,9 +117,8 @@ The target is WCAG 2.2 at levels A, AA and AAA. Three things enforce it:
 - **`pnpm check`** fails on any of Svelte's accessibility warnings. It also runs [scripts/check-contrast.ts](apps/web/scripts/check-contrast.ts), which checks both themes and fails if:
   - any token is outside the Display P3 gamut;
   - any token is in no contrast pair;
-  - the light theme doesn't override exactly the dark theme's tokens;
-  - any text pair is below 7:1, or any non-text pair is below 3:1.
-- **The e2e tests** run axe-core in both themes with every WCAG A, AA and AAA rule, plus best practices. They also work every control from the keyboard, in reading order.
+  - any text pair is below 7:1, or any non-text pair is below 3:1. Each hue is tested as the accent: as text on the page, and as a fill under text.
+- **The e2e tests** run axe-core in both themes and in every hue, with every WCAG A, AA and AAA rule, plus best practices. They also work every control from the keyboard, in reading order.
 - **The base styles** provide:
   - a 3px focus ring;
   - reduced motion when the user asks for it (nothing on the landing page then moves);

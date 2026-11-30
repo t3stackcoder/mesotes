@@ -2,16 +2,13 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from './axe.ts';
+import { nextFrame, recordedShifts, recordShifts } from './frames.ts';
 
 /**
  * The most compressed JavaScript the landing page may load, in bytes. The
  * framework is about 40 KB of it and the page about 4 KB.
  */
 const SCRIPT_BUDGET = 45 * 1024;
-
-/** Headless Chromium draws nothing until a frame is asked for. */
-const nextFrame = (page: Page) =>
-	page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
 async function scrollThroughSections(page: Page) {
 	for (const section of await page.locator('main section').all()) {
@@ -21,20 +18,13 @@ async function scrollThroughSections(page: Page) {
 	}
 }
 
-/** Records every layout shift from the page's first frame. Call it before the page loads. */
-const recordShifts = (page: Page) =>
-	page.addInitScript(() => {
-		const shifts: number[] = [];
-		new PerformanceObserver((list) => {
-			for (const entry of list.getEntries()) {
-				shifts.push((entry as PerformanceEntry & { value: number }).value);
-			}
-		}).observe({ type: 'layout-shift', buffered: true });
-		Object.assign(window, { shifts });
-	});
+/** The page's background, which is the theme's canvas. */
+const canvas = (page: Page) =>
+	page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
 
-const recordedShifts = (page: Page) =>
-	page.evaluate(() => (window as unknown as { shifts: number[] }).shifts);
+/** Resolves once the page has saved a choice of theme or hue. Call it before the choice is made. */
+const saved = (page: Page) =>
+	page.waitForResponse((response) => response.url().endsWith('/theme'));
 
 /** Holds the font back, as a slow connection would, until the returned function is called. */
 async function holdFont(page: Page) {
@@ -89,7 +79,7 @@ test('the scenes run without errors, and pause on the switch and when out of vie
 
 	// Focus on one of the header's controls must not move the page beneath it.
 	const scrolled = await page.evaluate(() => scrollY);
-	await page.getByRole('button', { name: 'Switch to light theme' }).focus();
+	await page.getByRole('button', { name: 'Light theme' }).focus();
 	await nextFrame(page);
 	expect(await page.evaluate(() => scrollY)).toBe(scrolled);
 	const heroPulse = page.locator('[data-scene] .pulse').first();
@@ -210,24 +200,186 @@ test('a refresh paints the page where it was scrolled to, before any script load
 	await expect.poll(() => page.evaluate(() => scrollY)).toBe(scrolled);
 });
 
-test('the theme switch cross-fades', async ({ page }) => {
-	const fading = () =>
-		page.evaluate(() =>
+/** Whether a part of the theme's cross-fade is running: a layer's picture, or the layer itself. */
+const animating = (page: Page, part: string) =>
+	page.evaluate(
+		(part) =>
 			document
 				.getAnimations()
-				.some(
-					(animation) =>
-						(animation.effect as KeyframeEffect).pseudoElement === '::view-transition-new(root)'
-				)
+				.some((animation) => (animation.effect as KeyframeEffect).pseudoElement === part),
+		part
+	);
+
+const fading = (page: Page) => animating(page, '::view-transition-new(root)');
+const sliding = (page: Page) => animating(page, '::view-transition-group(theme-thumb)');
+
+test.describe('the theme switch', () => {
+
+	test.beforeEach(async ({ page }) => {
+		await page.goto('/');
+		// Before the page has hydrated, the switch is a plain form post with no fade.
+		await expect(page.getByText('in total')).toBeVisible();
+	});
+
+	test('cross-fades, and its thumb slides to the chosen theme', async ({ page }) => {
+		const light = page.getByRole('button', { name: 'Light theme' });
+		const thumb = page.getByRole('group', { name: 'Theme' }).locator('.thumb');
+		const offset = async () => (await thumb.boundingBox())!.x - (await light.boundingBox())!.x;
+
+		// On Dark, one segment to the right of Light, and inset by 4px.
+		expect(await offset()).toBe(48);
+		await light.click();
+		// The browser carries the thumb's layer across while the page fades.
+		await expect.poll(async () => (await fading(page)) && (await sliding(page))).toBe(true);
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+		await expect(light).toHaveAttribute('aria-pressed', 'true');
+		await expect.poll(() => fading(page)).toBe(false);
+		expect(await offset()).toBe(4);
+	});
+
+	test('takes a second choice made while the first is still fading', async ({ page }) => {
+		const dark = page.getByRole('button', { name: 'Dark theme' });
+		const system = page.getByRole('button', { name: 'System theme' });
+
+		await page.getByRole('button', { name: 'Light theme' }).click();
+		await expect.poll(() => fading(page)).toBe(true);
+		const last = saved(page);
+		await system.click();
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'system');
+		await expect(system).toHaveAttribute('aria-pressed', 'true');
+		await expect(dark).toHaveAttribute('aria-pressed', 'false');
+
+		// The choices were saved in the order they were made, so the last one is the one kept.
+		await last;
+		await expect
+			.poll(async () => (await page.context().cookies()).find(({ name }) => name === 'theme')?.value)
+			.toBe('system');
+	});
+
+	test('follows a press slid across it', async ({ page }) => {
+		const centre = async (name: string) => {
+			const box = (await page.getByRole('button', { name }).boundingBox())!;
+			return [box.x + box.width / 2, box.y + box.height / 2] as const;
+		};
+		const html = page.locator('html');
+
+		await page.mouse.move(...(await centre('Dark theme')));
+		await page.mouse.down();
+		await page.mouse.move(...(await centre('Light theme')), { steps: 4 });
+		await expect(html).toHaveAttribute('data-theme', 'light');
+		await page.mouse.move(...(await centre('System theme')), { steps: 4 });
+		await expect(html).toHaveAttribute('data-theme', 'system');
+		await page.mouse.up();
+
+		// Let go, the pointer no longer takes the theme with it.
+		await page.mouse.move(...(await centre('Dark theme')), { steps: 4 });
+		await expect(html).toHaveAttribute('data-theme', 'system');
+		await expect
+			.poll(async () => (await page.context().cookies()).find(({ name }) => name === 'theme')?.value)
+			.toBe('system');
+	});
+
+	test('follows the device when set to System', async ({ page }) => {
+		const html = page.locator('html');
+		const dark = await canvas(page);
+		await page.getByRole('button', { name: 'Light theme' }).click();
+		await expect(html).toHaveAttribute('data-theme', 'light');
+		const light = await canvas(page);
+		expect(light).not.toBe(dark);
+
+		await page.getByRole('button', { name: 'System theme' }).click();
+		await expect(html).toHaveAttribute('data-theme', 'system');
+		await page.emulateMedia({ colorScheme: 'light' });
+		expect(await canvas(page)).toBe(light);
+		await page.emulateMedia({ colorScheme: 'dark' });
+		expect(await canvas(page)).toBe(dark);
+	});
+});
+
+test.describe('the accent picker', () => {
+	/** The colour the accent is drawn in: the fill of the hero's link. */
+	const accent = (page: Page) =>
+		page
+			.getByRole('link', { name: 'See what makes it fast' })
+			.evaluate((link) => getComputedStyle(link).backgroundColor);
+
+	test('draws the page in the chosen hue, and stays open to try another', async ({ page }) => {
+		await page.goto('/');
+		await expect(page.getByText('in total')).toBeVisible();
+		const html = page.locator('html');
+		const palette = page.getByRole('group', { name: 'Accent colour' });
+		const sky = await accent(page);
+
+		await page.getByRole('button', { name: 'Accent colour' }).click();
+		await expect(palette.getByRole('button', { name: 'Sky' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
 		);
 
+		const rose = palette.getByRole('button', { name: 'Rose' });
+		await rose.click();
+		await expect(html).toHaveAttribute('data-hue', 'rose');
+		await expect(rose).toHaveAttribute('aria-pressed', 'true');
+		const drawn = await accent(page);
+		expect(drawn).not.toBe(sky);
+
+		// A scene with a hue of its own keeps it.
+		const scene = page.locator('[data-scene][data-hue="emerald"]');
+		const sceneAccent = () =>
+			scene.evaluate((element) => getComputedStyle(element).getPropertyValue('--color-accent'));
+		const emerald = await sceneAccent();
+
+		const last = saved(page);
+		await palette.getByRole('button', { name: 'Violet' }).click();
+		await expect(html).toHaveAttribute('data-hue', 'violet');
+		expect(await accent(page)).not.toBe(drawn);
+		expect(await sceneAccent()).toBe(emerald);
+
+		// The server renders the saved hue, so the page never shows another one first.
+		await last;
+		const response = await page.reload();
+		expect(await response?.text()).toContain('data-hue="violet"');
+	});
+
+	test('works from the keyboard, and gives the focus back when it closes', async ({ page }) => {
+		await page.goto('/');
+		await expect(page.getByText('in total')).toBeVisible();
+		const button = page.getByRole('button', { name: 'Accent colour' });
+
+		await button.focus();
+		await page.keyboard.press('Enter');
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('button', { name: 'Sky' })).toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('button', { name: 'Violet' })).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(page.locator('html')).toHaveAttribute('data-hue', 'violet');
+
+		await page.keyboard.press('Escape');
+		await expect(page.getByRole('group', { name: 'Accent colour' })).toBeHidden();
+		await expect(button).toBeFocused();
+	});
+});
+
+test('the header fits a window 320px wide', async ({ page }) => {
+	await page.setViewportSize({ width: 320, height: 640 });
 	await page.goto('/');
-	// Before the page has hydrated, the switch is a plain form post with no fade.
-	await expect(page.getByText('in total')).toBeVisible();
-	await page.getByRole('button', { name: 'Switch to light theme' }).click();
-	await expect.poll(fading).toBe(true);
-	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-	await expect.poll(fading).toBe(false);
+
+	// WCAG 1.4.10 Reflow: nothing to scroll sideways for.
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+	for (const name of ['System theme', 'Light theme', 'Dark theme', 'Accent colour']) {
+		const box = (await page.getByRole('button', { name }).boundingBox())!;
+		expect(box.x).toBeGreaterThanOrEqual(0);
+		expect(box.x + box.width).toBeLessThanOrEqual(320);
+		// WCAG 2.5.5 Target Size (Enhanced).
+		expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+	}
+
+	// The palette opens inside the window too.
+	await page.getByRole('button', { name: 'Accent colour' }).click();
+	const palette = (await page.locator('#accent-palette').boundingBox())!;
+	expect(palette.x).toBeGreaterThanOrEqual(0);
+	expect(palette.x + palette.width).toBeLessThanOrEqual(320);
 });
 
 test('every control works from the keyboard, in reading order', async ({ page }) => {
@@ -245,11 +397,20 @@ test('every control works from the keyboard, in reading order', async ({ page })
 	await expect(pause).toBeChecked();
 
 	await page.keyboard.press('Tab');
-	await expect(page.getByRole('button', { name: 'Switch to light theme' })).toBeFocused();
+	await expect(page.getByRole('button', { name: 'System theme' })).toBeFocused();
+	await page.keyboard.press('Tab');
+	const light = page.getByRole('button', { name: 'Light theme' });
+	await expect(light).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-	await expect(page.getByRole('button', { name: 'Switch to dark theme' })).toBeFocused();
+	// The theme changes in place, so the keyboard is still where it was.
+	await expect(light).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('button', { name: 'Dark theme' })).toBeFocused();
 
+	// The palette is closed, so its swatches are passed over.
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('button', { name: 'Accent colour' })).toBeFocused();
 	await page.keyboard.press('Tab');
 	await expect(page.getByRole('link', { name: 'See what makes it fast' })).toBeFocused();
 
@@ -304,18 +465,52 @@ test.describe('with reduced motion', () => {
 		const html = page.locator('html');
 		await page.goto('/');
 		await expect(html).toHaveAttribute('data-theme', 'dark');
+		await expect(page.getByRole('button', { name: 'Dark theme' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		// With the palette open, so that it is tested too.
+		await page.getByRole('button', { name: 'Accent colour' }).click();
 		await expectNoAxeViolations(page);
+		await page.keyboard.press('Escape');
 
-		const saved = page.waitForResponse((response) => response.url().endsWith('/theme'));
-		await page.getByRole('button', { name: 'Switch to light theme' }).click();
+		const themeSaved = saved(page);
+		await page.getByRole('button', { name: 'Light theme' }).click();
 		await expect(html).toHaveAttribute('data-theme', 'light');
-		await saved;
+		await themeSaved;
+		await page.getByRole('button', { name: 'Accent colour' }).click();
 		await expectNoAxeViolations(page);
 
 		// The server renders the saved theme, so the page never shows the wrong one first.
 		const response = await page.reload();
-		expect(await response?.text()).toContain('<html lang="en" data-theme="light">');
+		expect(await response?.text()).toContain('<html lang="en" data-theme="light" data-hue="sky">');
 	});
+
+	test('the theme still fades, and the thumb does not slide', async ({ page }) => {
+		await page.goto('/');
+		await expect(page.getByText('in total')).toBeVisible();
+
+		await page.getByRole('button', { name: 'Light theme' }).click();
+		// A fade is a change of colour. The thumb's layer has no movement to make at any point of it.
+		await expect.poll(() => fading(page)).toBe(true);
+		expect(await sliding(page)).toBe(false);
+		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+	});
+
+	for (const hue of ['Violet', 'Fuchsia', 'Rose', 'Emerald', 'Teal']) {
+		test(`meets WCAG in both themes when drawn in ${hue}`, async ({ page }) => {
+			await page.goto('/');
+			await expect(page.getByText('in total')).toBeVisible();
+			await page.getByRole('button', { name: 'Accent colour' }).click();
+			await page.getByRole('button', { name: hue }).click();
+			await expect(page.locator('html')).toHaveAttribute('data-hue', hue.toLowerCase());
+			await expectNoAxeViolations(page);
+
+			await page.getByRole('button', { name: 'Light theme' }).click();
+			await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+			await expectNoAxeViolations(page);
+		});
+	}
 });
 
 test.describe('without JavaScript', () => {
@@ -323,10 +518,26 @@ test.describe('without JavaScript', () => {
 
 	test('the theme switch still works', async ({ page }) => {
 		await page.goto('/');
-		await page.getByRole('button', { name: 'Switch to light theme' }).click();
-		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-		await page.getByRole('button', { name: 'Switch to dark theme' }).click();
-		await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+		for (const theme of ['Light', 'System', 'Dark']) {
+			const segment = page.getByRole('button', { name: `${theme} theme` });
+			await segment.click();
+			await expect(page.locator('html')).toHaveAttribute('data-theme', theme.toLowerCase());
+			await expect(segment).toHaveAttribute('aria-pressed', 'true');
+		}
+	});
+
+	test('the accent picker still works', async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'Accent colour' }).click();
+		await page.getByRole('button', { name: 'Teal' }).click();
+		await expect(page.locator('html')).toHaveAttribute('data-hue', 'teal');
+
+		// The page came back with the palette closed, and the chosen swatch marked in it.
+		await page.getByRole('button', { name: 'Accent colour' }).click();
+		await expect(page.getByRole('button', { name: 'Teal' })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
 	});
 
 	test('the pause switch still works', async ({ page }) => {

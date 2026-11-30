@@ -1,4 +1,4 @@
-import type { Theme } from '#lib/theme.ts';
+import type { Hue, Theme } from '#lib/theme.ts';
 
 // See https://svelte.dev/docs/kit/types#app.d.ts
 // for information about these interfaces
@@ -7,6 +7,7 @@ declare global {
 		// interface Error {}
 		interface Locals {
 			theme: Theme;
+			hue: Hue;
 		}
 		// interface PageData {}
 		// interface PageState {}

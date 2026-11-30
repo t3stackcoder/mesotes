@@ -1,17 +1,11 @@
-import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from './axe.ts';
+import { compose } from './compose.ts';
 
 /**
  * These tests ask the stack through the landing page's form, which reports
  * where each answer came from and how long the stack took to give it.
  */
-
-const compose = (...args: string[]) =>
-	execFileSync('docker', ['compose', ...args], {
-		cwd: new URL('..', import.meta.url),
-		encoding: 'utf8'
-	});
 
 // An independent check of the Rust service's answer.
 function primeFactors(n: number): number[] {
