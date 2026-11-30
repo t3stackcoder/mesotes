@@ -7,6 +7,10 @@ import { compose } from './compose.ts';
  * where each answer came from and how long the stack took to give it.
  */
 
+// The page's figures fade in after it has loaded. With reduced motion they
+// don't, so axe can't catch them part way and read a contrast they never rest at.
+test.use({ reducedMotion: 'reduce' });
+
 // An independent check of the Rust service's answer.
 function primeFactors(n: number): number[] {
 	const factors: number[] = [];
