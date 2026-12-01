@@ -17,7 +17,7 @@ answers to Postgres and Redis.
 
 - **Redis is optional.** The API waits at most 100 ms for it, then goes on without it, and it starts without it. Postgres is the record: the API needs it to start, and to answer anything Redis doesn't hold.
 - **Heavy work takes turns.** `compute` runs at most one heavy job per core and queues the rest. Light jobs skip the queue.
-- **The web app is the one door in.** `compose.yaml` publishes its port and no other.
+- **The web app is the one door in.** Locally, `compose.override.yaml` publishes its port and no other. On a server, the proxy routes to it alone.
 - **Every service restarts** if it fails.
 
 ## Prerequisites
@@ -42,11 +42,29 @@ pnpm test:e2e                         # build and start the whole stack in Docke
 docker compose down                   # stop the stack (add -v to delete Postgres data)
 ```
 
-The Docker stack serves the web app on http://localhost:3000, bound to `127.0.0.1`. Nothing here
-puts it on the internet: there is no deployment configuration yet.
+The Docker stack serves the web app on http://localhost:3000, bound to `127.0.0.1` by
+`compose.override.yaml`, which `docker compose` reads on top of `compose.yaml`.
 
 [CI](.github/workflows/ci.yml) runs `pnpm check` and `pnpm test:e2e` on every push to `main` and
 every pull request.
+
+## Deploying
+
+[scripts/deploy-dokploy.ts](scripts/deploy-dokploy.ts) sets the stack up on a [Dokploy](https://dokploy.com)
+server and deploys it. Dokploy builds from GitHub, so push to `main` first.
+
+```sh
+# .env.dokploy, which git ignores:
+#   DOKPLOY_URL=https://dokploy.example.com
+#   DOKPLOY_API_KEY=...            # Dokploy: Settings > API Keys
+#   DOMAIN=mesotes.example.com     # its DNS must already point at the server
+node --env-file=.env.dokploy scripts/deploy-dokploy.ts
+```
+
+- It makes a project and a Compose service, both named `mesotes`, that build `compose.yaml` from `main`. Dokploy's Traefik serves the web app at `https://$DOMAIN` with a Let's Encrypt certificate.
+- The server reads `compose.yaml` alone, so no port is published. The services share a network of their own, which Traefik joins (Dokploy's isolated deployment).
+- The first run chooses a random Postgres password. Later runs keep it, update the settings, and deploy again. A run with a new `DOMAIN` adds it and leaves the old one, which you can delete in Dokploy.
+- It waits for the deployment and fails if the deployment fails. At the end it prints a webhook URL. Add it to the GitHub repository, and Dokploy deploys every push to `main`.
 
 ## Design tokens and fonts
 

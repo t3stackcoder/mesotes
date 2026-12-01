@@ -1,0 +1,9 @@
+# Local use. `docker compose` reads this file on top of compose.yaml unless
+# files are named with -f. It publishes the web app, the one door in, on
+# 127.0.0.1:3000. A server reads compose.yaml alone and routes to the web app
+# through its own proxy.
+
+services:
+  web:
+    ports:
+      - 127.0.0.1:3000:3000
