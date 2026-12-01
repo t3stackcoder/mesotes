@@ -9,6 +9,9 @@
 //   DOKPLOY_API_KEY    made in Dokploy under Settings > API Keys
 //   DOMAIN             where the web app is served over https; its DNS must
 //                      already point at the server for the certificate to be issued
+//   BEHIND_TLS_PROXY   optional: true when something in front of the server, such
+//                      as a Cloudflare Tunnel, serves https and passes plain http
+//                      on. Dokploy then routes plain http and asks for no certificate.
 //   DOKPLOY_SERVER_ID  optional: the remote server to deploy to, which Dokploy
 //                      Cloud requires. It is used only when the service is made.
 //
@@ -30,7 +33,7 @@ type Environment = {
 };
 type Project = { name: string; environments: Environment[] };
 type Compose = { composeId: string; env: string | null; refreshToken: string | null };
-type Domain = { host: string };
+type Domain = { domainId: string; host: string };
 type Deployment = { deploymentId: string; status: 'running' | 'done' | 'error' | 'cancelled' };
 
 const fail = (message: string): never => {
@@ -44,6 +47,11 @@ const required = (name: string) =>
 const dokployUrl = required('DOKPLOY_URL').replace(/\/+$/, '');
 const apiKey = required('DOKPLOY_API_KEY');
 const domain = required('DOMAIN');
+const tlsProxySetting = process.env.BEHIND_TLS_PROXY || 'false';
+if (tlsProxySetting !== 'true' && tlsProxySetting !== 'false') {
+	fail('Set BEHIND_TLS_PROXY to true or false.');
+}
+const behindTlsProxy = tlsProxySetting === 'true';
 const serverId = process.env.DOKPLOY_SERVER_ID || undefined;
 
 /** Calls a procedure of Dokploy's API: a query with GET, a mutation with POST. */
@@ -127,18 +135,21 @@ await api('POST', 'compose.saveEnvironment', {
 	createEnvFile: true
 });
 
+const domainSettings = {
+	domainType: 'compose',
+	serviceName: 'web',
+	host: domain,
+	path: '/',
+	port: 3000,
+	https: !behindTlsProxy,
+	certificateType: behindTlsProxy ? 'none' : 'letsencrypt'
+};
 const domains = await api<Domain[]>('GET', 'domain.byComposeId', { composeId });
-if (!domains.some((existing) => existing.host === domain)) {
-	await api('POST', 'domain.create', {
-		composeId,
-		domainType: 'compose',
-		serviceName: 'web',
-		host: domain,
-		path: '/',
-		port: 3000,
-		https: true,
-		certificateType: 'letsencrypt'
-	});
+const existingDomain = domains.find((candidate) => candidate.host === domain);
+if (existingDomain) {
+	await api('POST', 'domain.update', { domainId: existingDomain.domainId, ...domainSettings });
+} else {
+	await api('POST', 'domain.create', { composeId, ...domainSettings });
 	console.log(`Added domain ${domain}.`);
 }
 

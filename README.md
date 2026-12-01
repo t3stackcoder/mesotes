@@ -58,10 +58,11 @@ server and deploys it. Dokploy builds from GitHub, so push to `main` first.
 #   DOKPLOY_URL=https://dokploy.example.com
 #   DOKPLOY_API_KEY=...            # Dokploy: Settings > API Keys
 #   DOMAIN=mesotes.example.com     # its DNS must already point at the server
+#   BEHIND_TLS_PROXY=true          # only if a proxy in front, such as a Cloudflare Tunnel, serves https
 node --env-file=.env.dokploy scripts/deploy-dokploy.ts
 ```
 
-- It makes a project and a Compose service, both named `mesotes`, that build `compose.yaml` from `main`. Dokploy's Traefik serves the web app at `https://$DOMAIN` with a Let's Encrypt certificate.
+- It makes a project and a Compose service, both named `mesotes`, that build `compose.yaml` from `main`. Dokploy's Traefik serves the web app at `https://$DOMAIN` with a Let's Encrypt certificate. With `BEHIND_TLS_PROXY=true`, Traefik serves plain http and leaves https to the proxy in front.
 - The server reads `compose.yaml` alone, so no port is published. The services share a network of their own, which Traefik joins (Dokploy's isolated deployment).
 - The first run chooses a random Postgres password. Later runs keep it, update the settings, and deploy again. A run with a new `DOMAIN` adds it and leaves the old one, which you can delete in Dokploy.
 - It waits for the deployment and fails if the deployment fails. At the end it prints a webhook URL. Add it to the GitHub repository, and Dokploy deploys every push to `main`.
