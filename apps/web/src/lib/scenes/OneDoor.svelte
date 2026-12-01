@@ -9,16 +9,16 @@
 -->
 <svg viewBox="0 0 400 300" fill="none" class="h-auto w-full">
 	<path d="M234.5 64.7 A92 92 0 1 1 165.5 64.7" class="stroke-border" stroke-width="2" />
-	<circle cx="234.5" cy="64.7" r="5" class="fill-accent" />
-	<circle cx="165.5" cy="64.7" r="5" class="fill-accent" />
-	<circle cx="200" cy="150" r="16" class="core fill-accent" />
+	<circle cx="234.5" cy="64.7" r="5" class="fill-primary" />
+	<circle cx="165.5" cy="64.7" r="5" class="fill-primary" />
+	<circle cx="200" cy="150" r="16" class="core fill-primary" />
 
 	{#each turnedAway as angle, index (angle)}
 		<g transform="translate(200 150) rotate({angle})">
-			<circle cy="-138" r="6" class="blocked fill-ink-muted" style:--index={index} />
+			<circle cy="-138" r="6" class="blocked fill-muted-foreground" style:--index={index} />
 		</g>
 	{/each}
-	<circle cx="200" cy="12" r="6" class="admitted fill-accent" />
+	<circle cx="200" cy="12" r="6" class="admitted fill-primary" />
 </svg>
 
 <style>

@@ -1,6 +1,8 @@
 <!--
-	The accent picker: a button in the header, and a palette with a swatch for each hue the
-	accent can be drawn in (the hues in src/routes/layout.css).
+	The accent picker: a button in the header, and a palette with a swatch for each of Tailwind's
+	colour families the accent can be drawn in (the `data-hue` rules in src/routes/layout.css). Five
+	to a row: it opens leftwards from the button, and six would reach past the edge of a window
+	320px wide.
 
 	The palette is a native popover. The browser opens and closes it, closes it on Escape or on
 	a press outside it, and returns focus to the button, all without JavaScript. CSS anchor
@@ -12,7 +14,7 @@
 	changes where it stands and the choice is saved in the background. The palette then stays
 	open, so colours can be compared one after another.
 
-	Each swatch carries `data-hue` itself, so its `bg-accent` is its own colour in whichever
+	Each swatch carries `data-hue` itself, so its `bg-primary` is its own colour in whichever
 	theme is showing, and no colour is written twice.
 -->
 <script lang="ts">
@@ -40,7 +42,7 @@
 <button
 	type="button"
 	popovertarget="accent-palette"
-	class="trigger grid size-11 shrink-0 place-items-center rounded-md border border-transparent text-ink-muted hover:text-ink"
+	class="trigger grid size-11 shrink-0 place-items-center rounded-md border border-transparent text-muted-foreground hover:text-foreground"
 >
 	<span class="sr-only">Accent colour</span>
 	<svg
@@ -62,10 +64,10 @@
 	method="POST"
 	action={SAVE_ACTION}
 	onsubmit={choose}
-	class="palette rounded-xl border border-border bg-surface p-3 text-ink"
+	class="palette rounded-xl border border-border bg-popover p-3 text-popover-foreground"
 >
-	<p id="accent-palette-label" class="mb-2 text-sm font-medium text-ink-muted">Accent colour</p>
-	<div role="group" aria-labelledby="accent-palette-label" class="grid grid-cols-3 gap-1">
+	<p id="accent-palette-label" class="mb-2 text-sm font-medium text-muted-foreground">Accent colour</p>
+	<div role="group" aria-labelledby="accent-palette-label" class="grid grid-cols-5 gap-1">
 		{#each HUES as value (value)}
 			<button
 				name="hue"
@@ -73,11 +75,11 @@
 				aria-pressed={hue === value}
 				class="swatch grid size-11 place-items-center rounded-full"
 			>
-				<span data-hue={value} class="dot grid size-8 place-items-center rounded-full bg-accent">
+				<span data-hue={value} class="dot grid size-8 place-items-center rounded-full bg-primary">
 					<svg
 						aria-hidden="true"
 						viewBox="0 0 24 24"
-						class="check size-4 text-on-accent"
+						class="check size-4 text-primary-foreground"
 						fill="none"
 						stroke="currentColor"
 						stroke-width="3"
@@ -125,8 +127,8 @@
 
 	.swatch[aria-pressed='true'] .dot {
 		box-shadow:
-			0 0 0 2px var(--color-surface),
-			0 0 0 4px var(--color-accent);
+			0 0 0 2px var(--popover),
+			0 0 0 4px var(--primary);
 	}
 
 	.swatch:not([aria-pressed='true']) .check {

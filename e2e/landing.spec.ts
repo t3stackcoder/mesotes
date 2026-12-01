@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from './axe.ts';
+import { DEFAULT_HUE, HUES } from '../apps/web/src/lib/theme.ts';
 import { nextFrame, recordedShifts, recordShifts } from './frames.ts';
 
 /**
@@ -348,12 +349,13 @@ test.describe('the accent picker', () => {
 
 		await button.focus();
 		await page.keyboard.press('Enter');
+		// The swatches are in Tailwind's order, so the first two are red and orange.
 		await page.keyboard.press('Tab');
-		await expect(page.getByRole('button', { name: 'Sky' })).toBeFocused();
+		await expect(page.getByRole('button', { name: 'Red' })).toBeFocused();
 		await page.keyboard.press('Tab');
-		await expect(page.getByRole('button', { name: 'Violet' })).toBeFocused();
+		await expect(page.getByRole('button', { name: 'Orange' })).toBeFocused();
 		await page.keyboard.press('Enter');
-		await expect(page.locator('html')).toHaveAttribute('data-hue', 'violet');
+		await expect(page.locator('html')).toHaveAttribute('data-hue', 'orange');
 
 		await page.keyboard.press('Escape');
 		await expect(page.getByRole('group', { name: 'Accent colour' })).toBeHidden();
@@ -497,13 +499,14 @@ test.describe('with reduced motion', () => {
 		await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 	});
 
-	for (const hue of ['Violet', 'Fuchsia', 'Rose', 'Emerald', 'Teal']) {
+	// Every hue the picker offers, besides the one the page starts in, which is tested above.
+	for (const hue of HUES.filter((hue) => hue !== DEFAULT_HUE)) {
 		test(`meets WCAG in both themes when drawn in ${hue}`, async ({ page }) => {
 			await page.goto('/');
 			await expect(page.getByText('in total')).toBeVisible();
 			await page.getByRole('button', { name: 'Accent colour' }).click();
-			await page.getByRole('button', { name: hue }).click();
-			await expect(page.locator('html')).toHaveAttribute('data-hue', hue.toLowerCase());
+			await page.getByRole('button', { name: hue, exact: true }).click();
+			await expect(page.locator('html')).toHaveAttribute('data-hue', hue);
 			await expectNoAxeViolations(page);
 
 			await page.getByRole('button', { name: 'Light theme' }).click();

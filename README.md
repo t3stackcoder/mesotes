@@ -2,12 +2,12 @@
 
 A pnpm + Turborepo monorepo.
 
-| Path           | Role                                                    | Stack                                 |
-| -------------- | ------------------------------------------------------- | ------------------------------------- |
-| `apps/web`     | Web app                                                 | SvelteKit 3, Svelte 5, Tailwind CSS 4 |
-| `apps/api`     | Public API: caching, persistence, response compression | Go 1.27, pgx, go-redis, gzhttp        |
-| `apps/compute` | Low-level calculations                                  | Rust, axum                            |
-| `e2e`          | End-to-end tests                                        | Playwright, axe-core                  |
+| Path           | Role                                                   | Stack                                                |
+| -------------- | ------------------------------------------------------ | ---------------------------------------------------- |
+| `apps/web`     | Web app                                                | SvelteKit 3, Svelte 5, Tailwind CSS 4, shadcn-svelte |
+| `apps/api`     | Public API: caching, persistence, response compression | Go 1.27, pgx, go-redis, gzhttp                       |
+| `apps/compute` | Low-level calculations                                 | Rust, axum                                           |
+| `e2e`          | End-to-end tests                                       | Playwright, axe-core                                 |
 
 Postgres 19 and Redis 8 run in Docker (`compose.yaml`).
 
@@ -37,6 +37,7 @@ pnpm build                            # build every app
 pnpm check                            # svelte-check, contrast check, go vet, clippy
 
 pnpm --filter e2e exec playwright install chromium   # once
+pnpm --filter web test                # mount every component in Chromium and test it
 pnpm test:e2e                         # build and start the whole stack in Docker, then run the e2e tests
 
 docker compose down                   # stop the stack (add -v to delete Postgres data)
@@ -45,8 +46,8 @@ docker compose down                   # stop the stack (add -v to delete Postgre
 The Docker stack serves the web app on http://localhost:3000, bound to `127.0.0.1` by
 `compose.override.yaml`, which `docker compose` reads on top of `compose.yaml`.
 
-[CI](.github/workflows/ci.yml) runs `pnpm check` and `pnpm test:e2e` on every push to `main` and
-every pull request.
+[CI](.github/workflows/ci.yml) runs `pnpm check`, the component tests and `pnpm test:e2e` on every push
+to `main` and every pull request.
 
 ## Deploying
 
@@ -69,13 +70,15 @@ node --env-file=.env.dokploy scripts/deploy-dokploy.ts
 
 ## Design tokens and fonts
 
-The tokens are in [apps/web/src/routes/layout.css](apps/web/src/routes/layout.css), in Tailwind's `@theme`.
+The tokens are in [apps/web/src/routes/layout.css](apps/web/src/routes/layout.css).
 
-- **Colours:** every token is a shade from Tailwind's palette under a name that says what it is for: slate for the page and its text, and six hues (sky, violet, fuchsia, rose, emerald, teal) that the accent can be drawn in.
-  - The dark theme uses the soft 300 shades and the light theme the deep 800 shades. The 400 to 600 shades in between are too vivid at this scale. A token that differs between the themes is written `light-dark(light, dark)`.
-  - The palette itself is removed, so only tokens can be used: `bg-canvas`, `text-ink`, `bg-accent`, and so on.
-  - The accent is sky until the visitor picks another hue with the accent picker in the header. `data-hue` names the hue: on `<html>` it is the visitor's choice, and on a scene of the landing page it is the scene's own colour.
-  - Tailwind's palette reaches past sRGB into Display P3, so the contrast check tests each pair both as written and as an sRGB screen clips it.
+- **Colours:** Tailwind's palette, and on top of it the colour roles under shadcn's names (`background`, `foreground`, `card`, `primary`, `muted`, `border`, `ring`, and so on), so the site and its components draw from one set.
+  - Each role is a variable in the base layer, made of Tailwind shades: slate for the page and its text. A role that differs between the themes is written `light-dark(light, dark)`.
+  - `primary` is the accent. It is sky until the visitor picks another of Tailwind's 26 colour families with the accent picker in the header. `data-hue` names the family: on `<html>` it is the visitor's choice, and on a scene of the landing page it is the scene's own colour. The dark theme draws a family in a soft shade and the light theme in a deep one, and each family names its own pair, because the shades that reach 7:1 differ from one family to the next.
+  - `primary-hover` is the one role shadcn doesn't have. It leans a hovered fill towards the text colour, so the text on it only gains contrast.
+  - `ring`, the focus ring, stays the page's accent inside a scene drawn in another hue.
+  - `dark:` follows the visitor's chosen theme, not the device's setting.
+  - `target-size` gives a control drawn smaller than 44px a 44px target, out of sight.
 - **Themes:** dark is the default. The switch in the header offers System, Light and Dark, and System follows the visitor's device.
   - A `theme` cookie and a `hue` cookie hold the choices. [src/hooks.server.ts](apps/web/src/hooks.server.ts) writes them into the server-rendered HTML, so the page never flashes the wrong theme or hue.
   - The switch and the accent picker are forms that post to `/theme`, so they work without JavaScript. With JavaScript, the themes cross-fade in place over half a second while the switch's thumb slides across, a hue changes at once, and the choice is saved in the background.
@@ -85,6 +88,17 @@ The tokens are in [apps/web/src/routes/layout.css](apps/web/src/routes/layout.cs
   - `font-display` is Inter Display (`opsz` 32).
   - It is used only if it is there for the first paint (`font-display: optional`), because swapping it in later re-wraps the text and moves the page. It is preloaded ([src/hooks.server.ts](apps/web/src/hooks.server.ts)) to give it the best chance. A visitor whose connection can't deliver it in time sees the system font on that visit, and Inter from the next.
   - Only the Latin file is declared. Other scripts, such as the Greek word in the footer, use the system font.
+
+## Components
+
+[apps/web/src/lib/components/ui](apps/web/src/lib/components/ui) holds every component [shadcn-svelte](https://shadcn-svelte.com) offers, added with its CLI ([components.json](apps/web/components.json)). No page of the site uses them yet. They are the project's own code now, and they were changed where they fell short of the accessibility target below:
+
+- **Focus:** every focus ring is drawn opaque in the ring colour, not at half strength. The rings shadcn draws in the destructive colour, and an invalid field's glow, give way to it. Menu items, options and other parts that showed focus only by a faint fill have a 2px ring as well.
+- **Size:** every control is a 44px target. Buttons, fields, selects, toggles, tabs and calendar days are 44px; a checkbox, radio, switch or slider thumb keeps its size and has a 44px target round it.
+- **State:** a pressed toggle and the active tab are marked by more than a faint fill, and a slider's or progress bar's track is edged so it can be seen.
+- **Structure:** each slider thumb carries the slider's name; a disabled option says so to a screen reader; the tooltip and hover card have their roles; the sidebar is a navigation landmark; nothing that is not an option sits in a listbox; and a calendar has no landmarks inside it.
+
+[apps/web/tests/ui](apps/web/tests/ui) mounts each component in Chromium, through Playwright, from a fixture that shows its every variant and state, and tests it as the Accessibility section says. A component added without a fixture fails the tests.
 
 ## Landing page
 
@@ -133,11 +147,12 @@ The page sells what the stack does for a product and its visitors. It has to beh
 
 The target is WCAG 2.2 at levels A, AA and AAA. Three things enforce it:
 
-- **`pnpm check`** fails on any of Svelte's accessibility warnings. It also runs [scripts/check-contrast.ts](apps/web/scripts/check-contrast.ts), which checks both themes and fails if:
-  - any token is outside the Display P3 gamut;
-  - any token is in no contrast pair;
-  - any text pair is below 7:1, or any non-text pair is below 3:1. Each hue is tested as the accent: as text on the page, and as a fill under text.
-- **The e2e tests** run axe-core in both themes and in every hue, with every WCAG A, AA and AAA rule, plus best practices. They also work every control from the keyboard, in reading order.
+- **`pnpm check`** fails on any of Svelte's accessibility warnings. It also runs [scripts/check-contrast.ts](apps/web/scripts/check-contrast.ts), which asks Tailwind what every class in `src` draws, and fails if:
+  - a class names a colour that doesn't exist, which Tailwind would drop without a word;
+  - a colour is drawn, or a role defined, that no contrast pair checks;
+  - any text pair is below 7:1, or any non-text pair is below 3:1, in either theme and in any of the 26 hues. A see-through colour is checked blended over what lies beneath, and each pair as a Display P3 screen and as an sRGB screen shows it.
+- **The component tests** ([apps/web/tests/ui](apps/web/tests/ui)) run axe-core on every component in both themes, hovered and at rest, and in every hue, with every WCAG A, AA and AAA rule, plus best practices. Where axe can't look, they check that every keyboard stop shows a 2px focus ring that nothing cuts off, that every control is a 44px target, that each component fits a window 320px wide, and that every popup opens from the keyboard, closes on Escape and gives the focus back.
+- **The e2e tests** run axe-core on the site in both themes and in every hue, with the same rules. They also work every control from the keyboard, in reading order.
 - **The base styles** provide:
   - a 3px focus ring;
   - reduced motion when the user asks for it (nothing on the landing page then moves);

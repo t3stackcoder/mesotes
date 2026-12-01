@@ -46,7 +46,7 @@
 					<input type="hidden" name="ticked" value={row.ticked ? 'no' : 'yes'} />
 					<button
 						aria-pressed={row.ticked}
-						class="flex h-11 w-full items-center gap-3 rounded-md border border-border bg-surface px-3 font-medium"
+						class="flex h-11 w-full items-center gap-3 rounded-md border border-border bg-card px-3 font-medium"
 					>
 						<!-- The box is drawn in the text's colour, so it shows in forced-colors mode too. -->
 						<span
@@ -74,12 +74,12 @@
 
 	<!-- A plain post and a full page load, so the page starts again as well as the server. -->
 	<form method="POST" action="?/reset{query}" class="mt-3">
-		<button class="h-11 rounded-md border border-border bg-surface px-5 font-medium">Reset</button>
+		<button class="h-11 rounded-md border border-border bg-card px-5 font-medium">Reset</button>
 	</form>
 
 	<p role="status" data-state={save.status} class={['mt-3 min-h-12', save.failed && 'font-medium']}>
 		{save.message}
 	</p>
 
-	<p class="mt-6 text-ink-muted">This sentence must not move.</p>
+	<p class="mt-6 text-muted-foreground">This sentence must not move.</p>
 </div>

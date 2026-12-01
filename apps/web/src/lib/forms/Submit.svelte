@@ -37,7 +37,7 @@
 	type="submit"
 	aria-disabled={busy}
 	class={[
-		'submit grid h-11 rounded-md border border-transparent bg-accent px-5 font-medium text-on-accent hover:bg-accent-strong active:translate-y-px aria-disabled:cursor-progress',
+		'submit grid h-11 rounded-md border border-transparent bg-primary px-5 font-medium text-primary-foreground hover:bg-primary-hover active:translate-y-px aria-disabled:cursor-progress',
 		className
 	]}
 >

@@ -28,7 +28,7 @@
 	const refused = $derived(rows.filter((_, index) => refusal(index)).length);
 
 	const field =
-		'h-11 w-full rounded-md border border-border bg-surface px-2 aria-invalid:border-ink aria-invalid:inset-ring aria-invalid:inset-ring-ink';
+		'h-11 w-full rounded-md border border-border bg-card px-2 aria-invalid:border-foreground aria-invalid:inset-ring aria-invalid:inset-ring-foreground';
 </script>
 
 <svelte:head>

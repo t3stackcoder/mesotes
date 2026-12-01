@@ -28,7 +28,7 @@
 <!-- Above the sticky header when focused, which would otherwise cover it. -->
 <a
 	href="#main"
-	class="sr-only rounded-md bg-surface font-medium text-accent focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-20 focus:px-4 focus:py-3"
+	class="sr-only rounded-md bg-card font-medium text-primary focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-20 focus:px-4 focus:py-3"
 >
 	Skip to main content
 </a>
@@ -38,10 +38,10 @@
 	faint line marks the edge that content passes under, and the negative margin
 	keeps the header at the 4.25rem the page's layout counts on.
 -->
-<header class="sticky top-0 z-10 -mb-px border-b border-border/30 bg-canvas">
+<header class="sticky top-0 z-10 -mb-px border-b border-border/30 bg-background">
 	<div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
 		<p class="flex items-center gap-2.5 font-display text-lg font-semibold">
-			<svg aria-hidden="true" viewBox="0 0 32 32" class="size-6 text-accent">
+			<svg aria-hidden="true" viewBox="0 0 32 32" class="size-6 text-primary">
 				<circle cx="16" cy="16" r="12.5" fill="none" stroke="currentColor" stroke-width="3" />
 				<circle cx="16" cy="16" r="4" fill="currentColor" />
 			</svg>
@@ -66,7 +66,7 @@
 				takes the click and shows the focus ring.
 			-->
 			<label
-				class="relative grid size-11 place-items-center rounded-md border border-transparent text-ink-muted hover:text-ink motion-reduce:hidden"
+				class="relative grid size-11 place-items-center rounded-md border border-transparent text-muted-foreground hover:text-foreground motion-reduce:hidden"
 			>
 				<input
 					id="pause-motion"
@@ -110,7 +110,7 @@
 
 <footer class="border-t border-border">
 	<div
-		class="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-10 text-ink-muted sm:flex-row sm:justify-between"
+		class="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-10 text-muted-foreground sm:flex-row sm:justify-between"
 	>
 		<p>
 			Mesotes, from the Greek <span lang="grc">μεσότης</span>: the mean between too much and too

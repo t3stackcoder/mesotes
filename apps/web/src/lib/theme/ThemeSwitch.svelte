@@ -81,13 +81,13 @@
 		role="group"
 		aria-label="Theme"
 		onpointerdown={slide}
-		class="relative flex h-11 w-33 shrink-0 touch-none rounded-full bg-surface outline -outline-offset-1 outline-border select-none"
+		class="relative flex h-11 w-33 shrink-0 touch-none rounded-full bg-card outline -outline-offset-1 outline-border select-none"
 	>
 		<!-- The transparent border shows which segment is chosen in forced-colors mode. -->
 		<span
 			aria-hidden="true"
 			style:--at={THEMES.indexOf(theme)}
-			class="thumb pointer-events-none absolute top-1 left-1 size-9 rounded-full border border-transparent bg-accent"
+			class="thumb pointer-events-none absolute top-1 left-1 size-9 rounded-full border border-transparent bg-primary"
 		></span>
 		{#each THEMES as value (value)}
 			<button
@@ -133,16 +133,16 @@
 
 	/* The chosen icon changes colour in step with the thumb arriving under it. */
 	.segment {
-		color: var(--color-ink-muted);
+		color: var(--muted-foreground);
 		transition: color 0.5s var(--ease-scene);
 	}
 
 	.segment:hover {
-		color: var(--color-ink);
+		color: var(--foreground);
 	}
 
 	.segment[aria-pressed='true'] {
-		color: var(--color-on-accent);
+		color: var(--primary-foreground);
 	}
 
 	/*

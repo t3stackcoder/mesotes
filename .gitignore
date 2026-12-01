@@ -7,6 +7,7 @@ node_modules/
 # web
 apps/web/.svelte-kit/
 apps/web/build/
+apps/web/.vitest/
 vite.config.ts.timestamp-*
 
 # api

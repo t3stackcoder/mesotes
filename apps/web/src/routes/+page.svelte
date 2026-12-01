@@ -46,7 +46,7 @@
 		{
 			id: 'everyone',
 			heading: 'Fast for everyone who shows up.',
-			body: 'Built to the highest level of the Web Content Accessibility Guidelines (WCAG 2.2, level AAA). It reads clearly in light and dark, works by keyboard and screen reader, and keeps still for people who ask for less motion.',
+			body: 'Built to the highest level of the Web Content Accessibility Guidelines (WCAG 2.2, level AAA). It reads clearly in light and dark, works by keyboard and screen reader, and keeps still for people who ask for less motion. Its design system is held to the same standard: every colour is checked for contrast in both themes and every accent before anything ships.',
 			Scene: Open,
 			hue: 'teal'
 		},
@@ -136,20 +136,20 @@
 		class="side-by-side grid min-h-[calc(100svh-4.25rem)] items-center gap-12 py-16 lg:grid-cols-2"
 	>
 		<div>
-			<p class="font-medium tracking-wide text-accent">The Mesotes stack</p>
+			<p class="font-medium tracking-wide text-primary">The Mesotes stack</p>
 			<h1
 				class="mt-5 font-display text-5xl font-semibold tracking-tight text-balance sm:text-6xl xl:text-7xl"
 			>
 				Fast for every visitor. Every time.
 			</h1>
-			<p class="mt-6 max-w-prose text-lg text-ink-muted">
+			<p class="mt-6 max-w-prose text-lg text-muted-foreground">
 				Mesotes is a web stack for products that feel instant: on the first visit, on the
 				thousandth, on a busy day and on a bad one.
 			</p>
 			<!-- The transparent border shows as the button outline in forced-colors mode. -->
 			<a
 				href="#speed"
-				class="mt-10 inline-flex h-11 items-center rounded-md border border-transparent bg-accent px-5 font-medium text-on-accent hover:bg-accent-strong"
+				class="mt-10 inline-flex h-11 items-center rounded-md border border-transparent bg-primary px-5 font-medium text-primary-foreground hover:bg-primary-hover"
 			>
 				See what makes it fast
 			</a>
@@ -158,11 +158,11 @@
 			<div class="mt-12 min-h-20">
 				{#if answered !== undefined || painted !== undefined || weight !== undefined}
 					<div class="proof">
-						<p class="text-sm text-ink-muted">This page, measured by your browser just now</p>
-						<ul class="mt-2 flex gap-8 text-sm text-ink-muted">
+						<p class="text-sm text-muted-foreground">This page, measured by your browser just now</p>
+						<ul class="mt-2 flex gap-8 text-sm text-muted-foreground">
 							{#if answered !== undefined}
 								<li>
-									<strong class="block font-display text-2xl font-semibold text-ink tabular-nums">
+									<strong class="block font-display text-2xl font-semibold text-foreground tabular-nums">
 										{milliseconds(answered)}
 									</strong>
 									to answer
@@ -170,7 +170,7 @@
 							{/if}
 							{#if painted !== undefined}
 								<li>
-									<strong class="block font-display text-2xl font-semibold text-ink tabular-nums">
+									<strong class="block font-display text-2xl font-semibold text-foreground tabular-nums">
 										{milliseconds(painted)}
 									</strong>
 									to appear
@@ -178,7 +178,7 @@
 							{/if}
 							{#if weight !== undefined}
 								<li>
-									<strong class="block font-display text-2xl font-semibold text-ink tabular-nums">
+									<strong class="block font-display text-2xl font-semibold text-foreground tabular-nums">
 										{Math.round(weight / 1024)} KB
 									</strong>
 									in total
@@ -204,7 +204,7 @@
 				<h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
 					{heading}
 				</h2>
-				<p class="mt-6 max-w-prose text-lg text-ink-muted">{body}</p>
+				<p class="mt-6 max-w-prose text-lg text-muted-foreground">{body}</p>
 			</div>
 			<div
 				data-scene
@@ -228,7 +228,7 @@
 			<h2 class="font-display text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
 				Ask it something hard.
 			</h2>
-			<p class="mt-6 max-w-prose text-lg text-ink-muted">
+			<p class="mt-6 max-w-prose text-lg text-muted-foreground">
 				Give Mesotes a whole number, and it finds the prime numbers that multiply to make it. The
 				first time, it has to work the answer out. Ask again, and it answers from memory.
 			</p>
@@ -249,7 +249,7 @@
 				}}
 			>
 				<label for="n" class="block font-medium">Number</label>
-				<p id="n-hint" class="mt-1 text-sm text-ink-muted">
+				<p id="n-hint" class="mt-1 text-sm text-muted-foreground">
 					A whole number from 2 to 9007199254740991.
 				</p>
 				<div class="mt-3 flex flex-wrap gap-3">
@@ -267,11 +267,11 @@
 						defaultValue={form?.n ?? ''}
 						aria-describedby={form?.error ? 'n-hint n-error' : 'n-hint'}
 						aria-invalid={form?.error ? true : undefined}
-						class="h-11 min-w-0 flex-1 rounded-md border border-border bg-surface px-3 tabular-nums"
+						class="h-11 min-w-0 flex-1 rounded-md border border-border bg-card px-3 tabular-nums"
 					/>
 					<!-- The transparent border shows as the button outline in forced-colors mode. -->
 					<button
-						class="h-11 rounded-md border border-transparent bg-accent px-5 font-medium text-on-accent hover:bg-accent-strong"
+						class="h-11 rounded-md border border-transparent bg-primary px-5 font-medium text-primary-foreground hover:bg-primary-hover"
 					>
 						Find its factors
 					</button>
@@ -283,12 +283,12 @@
 				{#if form?.error}
 					<p id="n-error" class="font-medium">{form.error}</p>
 				{:else if form?.factors}
-					<p class="text-sm text-ink-muted">The prime factors of {form.n}</p>
+					<p class="text-sm text-muted-foreground">The prime factors of {form.n}</p>
 					<p class="font-display text-2xl font-semibold tabular-nums">
 						{form.factors.join(' × ')}
 					</p>
-					<p class="mt-4 text-sm text-ink-muted">
-						<strong class="block font-display text-2xl font-semibold text-ink tabular-nums">
+					<p class="mt-4 text-sm text-muted-foreground">
+						<strong class="block font-display text-2xl font-semibold text-foreground tabular-nums">
 							{milliseconds(form.took)}
 						</strong>
 						{sources[form.source]}
@@ -302,7 +302,7 @@
 		<h2 class="rise font-display text-4xl font-semibold tracking-tight text-balance sm:text-6xl">
 			Nothing extra. Nothing missing.
 		</h2>
-		<p class="rise mx-auto mt-6 max-w-prose text-lg text-ink-muted">
+		<p class="rise mx-auto mt-6 max-w-prose text-lg text-muted-foreground">
 			That is why it is fast. Everything your product needs is here, and nothing is in the way.
 		</p>
 	</section>

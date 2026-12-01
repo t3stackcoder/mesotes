@@ -1,4 +1,20 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
+
+/*
+ * `dark:` follows the theme the visitor chose (`data-theme`, see the base layer), not the
+ * device's setting, which is Tailwind's default. On System it follows the device after all.
+ */
+@custom-variant dark {
+	&:where([data-theme='dark'], [data-theme='dark'] *) {
+		@slot;
+	}
+	@media (prefers-color-scheme: dark) {
+		&:where([data-theme='system'], [data-theme='system'] *) {
+			@slot;
+		}
+	}
+}
 
 /*
  * Inter with its optical-size axis: opsz 32 is the Inter Display cut. Only
@@ -18,82 +34,143 @@
 		format('woff2-variations');
 }
 
-/*
- * Design tokens. Every colour is a shade from Tailwind's own palette, named
- * beside it, under a name that says what it is for. The palette itself is
- * removed so only these tokens can be used. A colour that differs between the
- * themes is written `light-dark(light, dark)`, and the `color-scheme` set in
- * the base layer picks the one in use. `pnpm check` tests both themes against
- * WCAG 2.2 AAA contrast; see scripts/check-contrast.ts, and add a pair there
- * for each new token.
- */
 @theme {
 	--font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
 	--font-display: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
 	--font-display--font-variation-settings: 'opsz' 32;
 
-	--color-*: initial;
-	--color-canvas: light-dark(
-		oklch(98.4% 0.003 247.858),
-		oklch(12.9% 0.042 264.695)
-	); /* slate-50, slate-950 */
-	--color-surface: light-dark(oklch(100% 0 0), oklch(20.8% 0.042 265.755)); /* white, slate-900 */
-	--color-ink: light-dark(
-		oklch(20.8% 0.042 265.755),
-		oklch(98.4% 0.003 247.858)
-	); /* slate-900, slate-50 */
-	--color-ink-muted: light-dark(
-		oklch(37.2% 0.044 257.287),
-		oklch(86.9% 0.022 252.894)
-	); /* slate-700, slate-300 */
-	--color-border: oklch(55.4% 0.046 257.417); /* slate-500 */
-	--color-on-accent: light-dark(oklch(100% 0 0), oklch(12.9% 0.042 264.695)); /* white, slate-950 */
-
-	/*
-	 * The hues. The accent is drawn in one of them: sky, until the visitor
-	 * picks another (src/lib/theme/AccentPicker.svelte), and a scene's own on
-	 * the landing page. Each has a stronger shade for a fill that is hovered.
-	 *
-	 * On the dark page they are Tailwind's soft 300 shades, and 200 for the
-	 * strong one. Its 400 shades, the usual choice on dark, are neon against a
-	 * canvas this deep. On the light page they are the deep 800 shades, and
-	 * 900, for the same reason.
-	 */
-	--color-sky: light-dark(oklch(44.3% 0.11 240.79), oklch(82.8% 0.111 230.318));
-	--color-sky-strong: light-dark(oklch(39.1% 0.09 240.876), oklch(90.1% 0.058 230.902));
-	--color-violet: light-dark(oklch(43.2% 0.232 292.759), oklch(81.1% 0.111 293.571));
-	--color-violet-strong: light-dark(oklch(38% 0.189 293.745), oklch(89.4% 0.057 293.283));
-	--color-fuchsia: light-dark(oklch(45.2% 0.211 324.591), oklch(83.3% 0.145 321.434));
-	--color-fuchsia-strong: light-dark(oklch(40.1% 0.17 325.612), oklch(90.3% 0.076 319.62));
-	--color-rose: light-dark(oklch(45.5% 0.188 13.697), oklch(81% 0.117 11.638));
-	--color-rose-strong: light-dark(oklch(41% 0.159 10.272), oklch(89.2% 0.058 10.001));
-	--color-emerald: light-dark(oklch(43.2% 0.095 166.913), oklch(84.5% 0.143 164.978));
-	--color-emerald-strong: light-dark(oklch(37.8% 0.077 168.94), oklch(90.5% 0.093 164.15));
-	--color-teal: light-dark(oklch(43.7% 0.078 188.216), oklch(85.5% 0.138 181.071));
-	--color-teal-strong: light-dark(oklch(38.6% 0.063 188.416), oklch(91% 0.096 180.426));
-
-	/* Sky here, and whichever hue `data-hue` names; see the base layer. */
-	--color-accent: var(--color-sky);
-	--color-accent-strong: var(--color-sky-strong);
-	/* The page's own accent, whatever hue a part of the page is drawn in. */
-	--color-focus: var(--color-accent);
-
 	/* The one easing curve every scene on the landing page moves with. */
 	--ease-scene: cubic-bezier(0.65, 0, 0.35, 1);
 }
 
+/*
+ * The colour roles, under shadcn's names, so its components (src/lib/components/ui) and the
+ * site's own pages draw from one set. Each role is the variable it names in the base layer.
+ * `inline` writes that variable into each class, so a part of the page that sets its own
+ * `--primary` (`data-hue`) is drawn in it.
+ */
+@theme inline {
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	/*
+	 * Not one of shadcn's: a hovered primary fill. It leans towards the text colour, so it
+	 * darkens on the light page and lightens on the dark one, and the text on it only gains
+	 * contrast. shadcn's own `primary/80` thins it instead, which over a light page would
+	 * leave white text short of 7:1 in all but the darkest shades.
+	 */
+	--color-primary-hover: color-mix(in oklab, var(--primary), var(--foreground) 20%);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-chart-1: var(--chart-1);
+	--color-chart-2: var(--chart-2);
+	--color-chart-3: var(--chart-3);
+	--color-chart-4: var(--chart-4);
+	--color-chart-5: var(--chart-5);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-ring: var(--sidebar-ring);
+}
+
+/*
+ * WCAG 2.5.5 Target Size (Enhanced): a control drawn smaller than 44px is still pressed anywhere
+ * in a 44px square centred on it. The square is an invisible ::after, so the control keeps its
+ * look. The control has to be positioned (`relative`, or `absolute`), and nothing around it may
+ * cut its overflow off.
+ */
+@utility target-size {
+	&::after {
+		content: '';
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		width: 100%;
+		height: 100%;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+		translate: -50% -50%;
+	}
+}
+
 @layer base {
+	/*
+	 * Every colour is a shade from Tailwind's palette. One that differs between the themes is
+	 * written `light-dark(light, dark)`, and the `color-scheme` set below picks the one in use.
+	 * `pnpm check` tests every colour the site and its components draw, in both themes and in
+	 * every hue, against WCAG 2.2 AAA contrast: see scripts/check-contrast.ts, and add a pair
+	 * there for any colour it says is unchecked.
+	 */
+	:root {
+		--background: light-dark(var(--color-slate-50), var(--color-slate-950));
+		--foreground: light-dark(var(--color-slate-900), var(--color-slate-50));
+		--card: light-dark(var(--color-white), var(--color-slate-900));
+		--card-foreground: var(--foreground);
+		--popover: var(--card);
+		--popover-foreground: var(--foreground);
+		--primary-foreground: light-dark(var(--color-white), var(--color-slate-950));
+		--secondary: light-dark(var(--color-slate-100), var(--color-slate-800));
+		--secondary-foreground: var(--foreground);
+		--muted: var(--secondary);
+		--muted-foreground: light-dark(var(--color-slate-700), var(--color-slate-300));
+		--accent: var(--secondary);
+		--accent-foreground: var(--foreground);
+		--destructive: light-dark(var(--color-red-950), var(--color-red-100));
+		--border: var(--color-slate-500);
+		--input: var(--color-slate-500);
+		/* The page's own accent, whatever hue a part of the page is drawn in. */
+		--ring: var(--primary);
+		--chart-1: light-dark(var(--color-sky-800), var(--color-sky-300));
+		--chart-2: light-dark(var(--color-emerald-800), var(--color-emerald-300));
+		--chart-3: light-dark(var(--color-violet-800), var(--color-violet-300));
+		--chart-4: light-dark(var(--color-rose-800), var(--color-rose-300));
+		--chart-5: light-dark(var(--color-amber-800), var(--color-amber-300));
+		--sidebar: var(--card);
+		--sidebar-foreground: var(--foreground);
+		--sidebar-primary: var(--primary);
+		--sidebar-primary-foreground: var(--primary-foreground);
+		--sidebar-accent: var(--accent);
+		--sidebar-accent-foreground: var(--accent-foreground);
+		--sidebar-border: var(--border);
+		--sidebar-ring: var(--ring);
+		--radius: 0.625rem;
+	}
+
+	/* shadcn's components draw a bare `border` in the border colour. */
+	*,
+	::before,
+	::after {
+		border-color: var(--border);
+	}
+
 	html {
-		background-color: var(--color-canvas);
-		color: var(--color-ink);
+		background-color: var(--background);
+		color: var(--foreground);
 		/* Dark, until the visitor chooses otherwise with the header's switch. */
 		color-scheme: dark;
 		/*
 		 * One neutral scrollbar for both themes. It sits outside the theme
 		 * switch's cross-fade, so one that followed the theme would flip at
-		 * once. The thumb is slate-500, which is over 4:1 against either canvas.
+		 * once. The thumb is slate-500, which is over 4:1 against either background.
 		 */
-		scrollbar-color: oklch(55.4% 0.046 257.417) transparent;
+		scrollbar-color: var(--color-slate-500) transparent;
 		/*
 		 * Its space is kept from the start. The hero fills the first screen
 		 * exactly, so on a slow connection it can be painted before the rest of
@@ -124,41 +201,122 @@
 	}
 
 	/*
-	 * `data-hue` names the hue the accent is drawn in. On <html> it is the
-	 * visitor's choice, kept in the hue cookie (src/hooks.server.ts), and it
-	 * colours the whole page. On a scene, or on any part of one, it is the
-	 * scene's own colour, and on a swatch in the accent picker it is the hue
-	 * the swatch offers. That is why sky has a rule too: inside a page drawn in
+	 * `data-hue` names the Tailwind colour family `primary` is drawn in: sky until
+	 * the visitor picks another (src/lib/theme/AccentPicker.svelte). On <html> it
+	 * is the visitor's choice, kept in the hue cookie (src/hooks.server.ts), and
+	 * it colours the whole page. On a scene, or on any part of one, it is the
+	 * scene's own colour, and on a swatch in the accent picker it is the hue the
+	 * swatch offers. That is why sky has a rule too: inside a page drawn in
 	 * another hue, its swatch has to be told that it is sky.
+	 *
+	 * On the light page a family is drawn in a deep shade, and on the dark page
+	 * in a soft one: the usual 400s are neon against a background this deep. Each
+	 * family names its own pair, because the shades that reach AAA contrast
+	 * differ from one to the next; scripts/check-contrast.ts proves every one.
 	 */
-	[data-hue='sky'] {
-		--color-accent: var(--color-sky);
-		--color-accent-strong: var(--color-sky-strong);
+	[data-hue='red'] {
+		--primary: light-dark(var(--color-red-800), var(--color-red-300));
 	}
 
-	[data-hue='violet'] {
-		--color-accent: var(--color-violet);
-		--color-accent-strong: var(--color-violet-strong);
+	[data-hue='orange'] {
+		--primary: light-dark(var(--color-orange-800), var(--color-orange-300));
 	}
 
-	[data-hue='fuchsia'] {
-		--color-accent: var(--color-fuchsia);
-		--color-accent-strong: var(--color-fuchsia-strong);
+	[data-hue='amber'] {
+		--primary: light-dark(var(--color-amber-900), var(--color-amber-300));
 	}
 
-	[data-hue='rose'] {
-		--color-accent: var(--color-rose);
-		--color-accent-strong: var(--color-rose-strong);
+	[data-hue='yellow'] {
+		--primary: light-dark(var(--color-yellow-900), var(--color-yellow-300));
+	}
+
+	[data-hue='lime'] {
+		--primary: light-dark(var(--color-lime-900), var(--color-lime-300));
+	}
+
+	[data-hue='green'] {
+		--primary: light-dark(var(--color-green-900), var(--color-green-300));
 	}
 
 	[data-hue='emerald'] {
-		--color-accent: var(--color-emerald);
-		--color-accent-strong: var(--color-emerald-strong);
+		--primary: light-dark(var(--color-emerald-800), var(--color-emerald-300));
 	}
 
 	[data-hue='teal'] {
-		--color-accent: var(--color-teal);
-		--color-accent-strong: var(--color-teal-strong);
+		--primary: light-dark(var(--color-teal-800), var(--color-teal-300));
+	}
+
+	[data-hue='cyan'] {
+		--primary: light-dark(var(--color-cyan-900), var(--color-cyan-300));
+	}
+
+	:root,
+	[data-hue='sky'] {
+		--primary: light-dark(var(--color-sky-800), var(--color-sky-300));
+	}
+
+	[data-hue='blue'] {
+		--primary: light-dark(var(--color-blue-800), var(--color-blue-300));
+	}
+
+	[data-hue='indigo'] {
+		--primary: light-dark(var(--color-indigo-800), var(--color-indigo-300));
+	}
+
+	[data-hue='violet'] {
+		--primary: light-dark(var(--color-violet-800), var(--color-violet-300));
+	}
+
+	[data-hue='purple'] {
+		--primary: light-dark(var(--color-purple-800), var(--color-purple-300));
+	}
+
+	[data-hue='fuchsia'] {
+		--primary: light-dark(var(--color-fuchsia-800), var(--color-fuchsia-300));
+	}
+
+	[data-hue='pink'] {
+		--primary: light-dark(var(--color-pink-800), var(--color-pink-300));
+	}
+
+	[data-hue='rose'] {
+		--primary: light-dark(var(--color-rose-800), var(--color-rose-300));
+	}
+
+	[data-hue='slate'] {
+		--primary: light-dark(var(--color-slate-800), var(--color-slate-300));
+	}
+
+	[data-hue='gray'] {
+		--primary: light-dark(var(--color-gray-800), var(--color-gray-300));
+	}
+
+	[data-hue='zinc'] {
+		--primary: light-dark(var(--color-zinc-800), var(--color-zinc-300));
+	}
+
+	[data-hue='neutral'] {
+		--primary: light-dark(var(--color-neutral-800), var(--color-neutral-300));
+	}
+
+	[data-hue='stone'] {
+		--primary: light-dark(var(--color-stone-800), var(--color-stone-300));
+	}
+
+	[data-hue='mauve'] {
+		--primary: light-dark(var(--color-mauve-800), var(--color-mauve-300));
+	}
+
+	[data-hue='olive'] {
+		--primary: light-dark(var(--color-olive-800), var(--color-olive-300));
+	}
+
+	[data-hue='mist'] {
+		--primary: light-dark(var(--color-mist-800), var(--color-mist-300));
+	}
+
+	[data-hue='taupe'] {
+		--primary: light-dark(var(--color-taupe-800), var(--color-taupe-300));
 	}
 
 	/*
@@ -185,7 +343,7 @@
 
 	/* WCAG 2.4.13 Focus Appearance (AAA): at least 2px thick and 3:1 against its surroundings. */
 	:focus-visible {
-		outline: 3px solid var(--color-focus);
+		outline: 3px solid var(--ring);
 		outline-offset: 2px;
 	}
 

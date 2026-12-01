@@ -12,9 +12,9 @@
 	{#each asks as { y, run, turn } (turn)}
 		<g transform="translate(50 {y})" style:--run="{run}px">
 			<line x1="12" x2={run - 14} class="stroke-border" stroke-width="2" />
-			<circle r="9" class="fill-surface stroke-ink-muted" stroke-width="2" />
-			<circle cx={run} r="10" class="fill-accent" />
-			<circle r="4" class={['fill-accent', turn]} />
+			<circle r="9" class="fill-card stroke-muted-foreground" stroke-width="2" />
+			<circle cx={run} r="10" class="fill-primary" />
+			<circle r="4" class={['fill-primary', turn]} />
 		</g>
 	{/each}
 </svg>

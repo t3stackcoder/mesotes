@@ -6,32 +6,32 @@
 		width="320"
 		height="240"
 		rx="12"
-		class="fill-surface stroke-border"
+		class="fill-card stroke-border"
 		stroke-width="2"
 	/>
 	<line x1="40" y1="64" x2="360" y2="64" class="stroke-border" stroke-width="2" />
 	<circle cx="62" cy="47" r="4" class="fill-border" />
 	<circle cx="78" cy="47" r="4" class="fill-border" />
 	<circle cx="94" cy="47" r="4" class="fill-border" />
-	<line x1="41" y1="64" x2="359" y2="64" class="loading stroke-accent" stroke-width="2" />
+	<line x1="41" y1="64" x2="359" y2="64" class="loading stroke-primary" stroke-width="2" />
 
 	<g class="first">
-		<rect x="60" y="84" width="280" height="64" rx="6" class="fill-accent" />
-		<rect x="60" y="164" width="200" height="10" rx="5" class="fill-ink-muted" />
-		<rect x="60" y="186" width="280" height="10" rx="5" class="fill-ink-muted" />
-		<rect x="60" y="208" width="240" height="10" rx="5" class="fill-ink-muted" />
-		<rect x="60" y="232" width="84" height="22" rx="6" class="fill-accent" />
+		<rect x="60" y="84" width="280" height="64" rx="6" class="fill-primary" />
+		<rect x="60" y="164" width="200" height="10" rx="5" class="fill-muted-foreground" />
+		<rect x="60" y="186" width="280" height="10" rx="5" class="fill-muted-foreground" />
+		<rect x="60" y="208" width="240" height="10" rx="5" class="fill-muted-foreground" />
+		<rect x="60" y="232" width="84" height="22" rx="6" class="fill-primary" />
 	</g>
 
 	<g class="second">
-		<rect x="60" y="84" width="120" height="104" rx="6" class="fill-accent" />
-		<rect x="196" y="88" width="144" height="10" rx="5" class="fill-ink-muted" />
-		<rect x="196" y="110" width="144" height="10" rx="5" class="fill-ink-muted" />
-		<rect x="196" y="132" width="96" height="10" rx="5" class="fill-ink-muted" />
-		<rect x="196" y="162" width="84" height="22" rx="6" class="fill-accent" />
-		<rect x="60" y="204" width="88" height="50" rx="6" class="stroke-ink-muted" stroke-width="2" />
-		<rect x="156" y="204" width="88" height="50" rx="6" class="stroke-ink-muted" stroke-width="2" />
-		<rect x="252" y="204" width="88" height="50" rx="6" class="stroke-ink-muted" stroke-width="2" />
+		<rect x="60" y="84" width="120" height="104" rx="6" class="fill-primary" />
+		<rect x="196" y="88" width="144" height="10" rx="5" class="fill-muted-foreground" />
+		<rect x="196" y="110" width="144" height="10" rx="5" class="fill-muted-foreground" />
+		<rect x="196" y="132" width="96" height="10" rx="5" class="fill-muted-foreground" />
+		<rect x="196" y="162" width="84" height="22" rx="6" class="fill-primary" />
+		<rect x="60" y="204" width="88" height="50" rx="6" class="stroke-muted-foreground" stroke-width="2" />
+		<rect x="156" y="204" width="88" height="50" rx="6" class="stroke-muted-foreground" stroke-width="2" />
+		<rect x="252" y="204" width="88" height="50" rx="6" class="stroke-muted-foreground" stroke-width="2" />
 	</g>
 </svg>
 

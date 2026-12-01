@@ -10,29 +10,29 @@
 			width="260"
 			height="228"
 			rx="14"
-			class="fill-surface stroke-border"
+			class="fill-card stroke-border"
 			stroke-width="2"
 		/>
-		<rect x="94" y="62" width="150" height="14" rx="7" class="fill-ink" />
-		<rect x="94" y="92" width="212" height="8" rx="4" class="fill-ink-muted" />
-		<rect x="94" y="110" width="180" height="8" rx="4" class="fill-ink-muted" />
-		<rect x="94" y="136" width="212" height="38" rx="6" class="fill-accent" />
-		<rect x="94" y="196" width="64" height="34" rx="6" class="fill-ink" />
-		<rect x="168" y="196" width="64" height="34" rx="6" class="stroke-ink" stroke-width="2" />
-		<rect x="242" y="196" width="64" height="34" rx="6" class="stroke-ink" stroke-width="2" />
-		<rect x="87" y="189" width="78" height="48" rx="11" class="ring stroke-accent" stroke-width="3" />
+		<rect x="94" y="62" width="150" height="14" rx="7" class="fill-foreground" />
+		<rect x="94" y="92" width="212" height="8" rx="4" class="fill-muted-foreground" />
+		<rect x="94" y="110" width="180" height="8" rx="4" class="fill-muted-foreground" />
+		<rect x="94" y="136" width="212" height="38" rx="6" class="fill-primary" />
+		<rect x="94" y="196" width="64" height="34" rx="6" class="fill-foreground" />
+		<rect x="168" y="196" width="64" height="34" rx="6" class="stroke-foreground" stroke-width="2" />
+		<rect x="242" y="196" width="64" height="34" rx="6" class="stroke-foreground" stroke-width="2" />
+		<rect x="87" y="189" width="78" height="48" rx="11" class="ring stroke-primary" stroke-width="3" />
 	</g>
 
 	<g class="inverted">
-		<rect x="70" y="36" width="260" height="228" rx="14" class="fill-ink" />
-		<rect x="94" y="62" width="150" height="14" rx="7" class="fill-canvas" />
-		<rect x="94" y="92" width="212" height="8" rx="4" class="fill-canvas" />
-		<rect x="94" y="110" width="180" height="8" rx="4" class="fill-canvas" />
-		<rect x="94" y="136" width="212" height="38" rx="6" class="stroke-canvas" stroke-width="2" />
-		<rect x="94" y="196" width="64" height="34" rx="6" class="fill-canvas" />
-		<rect x="168" y="196" width="64" height="34" rx="6" class="stroke-canvas" stroke-width="2" />
-		<rect x="242" y="196" width="64" height="34" rx="6" class="stroke-canvas" stroke-width="2" />
-		<rect x="87" y="189" width="78" height="48" rx="11" class="ring stroke-canvas" stroke-width="3" />
+		<rect x="70" y="36" width="260" height="228" rx="14" class="fill-foreground" />
+		<rect x="94" y="62" width="150" height="14" rx="7" class="fill-background" />
+		<rect x="94" y="92" width="212" height="8" rx="4" class="fill-background" />
+		<rect x="94" y="110" width="180" height="8" rx="4" class="fill-background" />
+		<rect x="94" y="136" width="212" height="38" rx="6" class="stroke-background" stroke-width="2" />
+		<rect x="94" y="196" width="64" height="34" rx="6" class="fill-background" />
+		<rect x="168" y="196" width="64" height="34" rx="6" class="stroke-background" stroke-width="2" />
+		<rect x="242" y="196" width="64" height="34" rx="6" class="stroke-background" stroke-width="2" />
+		<rect x="87" y="189" width="78" height="48" rx="11" class="ring stroke-background" stroke-width="3" />
 	</g>
 </svg>
 

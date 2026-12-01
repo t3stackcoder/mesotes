@@ -29,5 +29,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm --filter e2e exec playwright install --with-deps chromium
+      # Mounts each component in src/lib/components/ui in Chromium and tests it (apps/web/tests/ui).
+      - run: pnpm --filter web test
       # Builds and starts the whole stack in Docker, then runs the e2e tests against it.
       - run: pnpm test:e2e

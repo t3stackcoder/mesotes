@@ -53,7 +53,7 @@
 			defaultValue={save.answer?.values?.note}
 			aria-invalid={save.answer?.errors?.note ? 'true' : undefined}
 			aria-describedby="note-error"
-			class="mt-1.5 block w-full rounded-md border border-border bg-surface px-3 py-2"
+			class="mt-1.5 block w-full rounded-md border border-border bg-card px-3 py-2"
 		/>
 		<p id="note-error" class="mt-1 min-h-5 text-sm font-medium">
 			{save.answer?.errors?.note ?? ''}
@@ -84,10 +84,10 @@
 	<p class="mt-6">Saved <span data-saves>{data.saves}</span> times.</p>
 
 	<p class="mt-6">
-		<a href="/stress/forms/burst" class="font-medium text-accent underline underline-offset-4">
+		<a href="/stress/forms/burst" class="font-medium text-primary underline underline-offset-4">
 			Another page
 		</a>
 	</p>
 
-	<p class="mt-6 text-ink-muted">This sentence must not move.</p>
+	<p class="mt-6 text-muted-foreground">This sentence must not move.</p>
 </div>

@@ -23,13 +23,13 @@
 			style:--turn={turn}
 		>
 			<line x1={MARK_EDGE} x2={distance - 12} class="stroke-border" stroke-width="2" />
-			<circle cx={distance} r="9" class="fill-surface stroke-ink-muted" stroke-width="2" />
-			<circle cx={distance} r="5" class="answered fill-accent" />
-			<circle cx={MARK_EDGE} r="4" class="pulse fill-accent" />
+			<circle cx={distance} r="9" class="fill-card stroke-muted-foreground" stroke-width="2" />
+			<circle cx={distance} r="5" class="answered fill-primary" />
+			<circle cx={MARK_EDGE} r="4" class="pulse fill-primary" />
 		</g>
 	{/each}
-	<circle cx="200" cy="200" r="25" class="stroke-accent" stroke-width="6" />
-	<circle cx="200" cy="200" r="8" class="fill-accent" />
+	<circle cx="200" cy="200" r="25" class="stroke-primary" stroke-width="6" />
+	<circle cx="200" cy="200" r="8" class="fill-primary" />
 </svg>
 
 <style>

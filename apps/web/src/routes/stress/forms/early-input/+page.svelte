@@ -16,7 +16,7 @@
 	// Where each field starts: what was typed and refused, or failing that what the server holds.
 	const start = $derived(save.answer?.values ?? data.held);
 
-	const field = 'mt-1.5 block w-full rounded-md border border-border bg-surface px-3';
+	const field = 'mt-1.5 block w-full rounded-md border border-border bg-card px-3';
 </script>
 
 <svelte:head>
@@ -143,5 +143,5 @@
 			? JSON.stringify(save.answer.saved)
 			: ''}</pre>
 
-	<p class="mt-6 text-ink-muted">This sentence must not move.</p>
+	<p class="mt-6 text-muted-foreground">This sentence must not move.</p>
 </div>

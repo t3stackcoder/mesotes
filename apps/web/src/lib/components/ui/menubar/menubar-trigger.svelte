@@ -1,0 +1,17 @@
+<script lang="ts">
+	import { Menubar as MenubarPrimitive } from "bits-ui";
+	import { cn } from "#lib/utils.ts";
+
+	let {
+		ref = $bindable(null),
+		class: className,
+		...restProps
+	}: MenubarPrimitive.TriggerProps = $props();
+</script>
+
+<MenubarPrimitive.Trigger
+	bind:ref
+	data-slot="menubar-trigger"
+	class={cn("hover:bg-muted aria-expanded:bg-muted rounded-sm px-1.5 min-h-11 min-w-11 py-[2px] text-sm font-medium flex items-center outline-hidden focus-visible:inset-ring-2 focus-visible:inset-ring-ring select-none", className)}
+	{...restProps}
+/>

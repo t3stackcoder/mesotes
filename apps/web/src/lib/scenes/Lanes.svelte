@@ -4,16 +4,16 @@
 	<rect x="30" y="176" width="340" height="64" rx="32" class="stroke-border" stroke-width="2" />
 
 	{#each [0, 1, 2, 3, 4] as index (index)}
-		<circle cx="60" cy="92" r="7" class="quick fill-accent" style:--index={index} />
+		<circle cx="60" cy="92" r="7" class="quick fill-primary" style:--index={index} />
 	{/each}
 
 	<g class="heavy">
-		<rect x="50" y="188" width="76" height="40" rx="10" class="fill-ink-muted" />
+		<rect x="50" y="188" width="76" height="40" rx="10" class="fill-muted-foreground" />
 		<circle
 			cx="88"
 			cy="208"
 			r="9"
-			class="working stroke-canvas"
+			class="working stroke-background"
 			stroke-width="3"
 			stroke-linecap="round"
 			stroke-dasharray="40 17"

@@ -46,7 +46,7 @@
 
 	<!-- A plain post and a full page load, so the page starts again as well as the server. -->
 	<form method="POST" action="?/reset&again={data.again}" class="mt-3">
-		<button class="h-11 rounded-md border border-border bg-surface px-5 font-medium">Reset</button>
+		<button class="h-11 rounded-md border border-border bg-card px-5 font-medium">Reset</button>
 	</form>
 
 	<p role="status" data-state={save.status} class={['mt-3 min-h-12', save.failed && 'font-medium']}>
@@ -54,13 +54,13 @@
 	</p>
 
 	<dl class="mt-3 grid max-w-xl grid-cols-[14rem_minmax(0,1fr)] gap-y-2 tabular-nums">
-		<dt class="text-ink-muted">The page was last told</dt>
+		<dt class="text-muted-foreground">The page was last told</dt>
 		<dd data-told class="min-h-6">{save.answer?.saved ? `saved ${save.answer.saved}` : ''}</dd>
-		<dt class="text-ink-muted">The server holds</dt>
+		<dt class="text-muted-foreground">The server holds</dt>
 		<dd data-held class="min-h-6">{data.held}</dd>
-		<dt class="text-ink-muted">Arrived at the server</dt>
+		<dt class="text-muted-foreground">Arrived at the server</dt>
 		<dd data-arrivals class="min-h-6">{data.arrivals.join(', ')}</dd>
 	</dl>
 
-	<p class="mt-6 text-ink-muted">This sentence must not move.</p>
+	<p class="mt-6 text-muted-foreground">This sentence must not move.</p>
 </div>

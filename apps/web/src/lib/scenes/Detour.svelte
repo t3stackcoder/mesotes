@@ -6,20 +6,20 @@
 <svg viewBox="0 0 400 300" fill="none" class="h-auto w-full">
 	<path d="M50 90 A150 150 0 0 0 350 90" class="stroke-border" stroke-width="2" />
 	<line x1="50" y1="90" x2="350" y2="90" class="memory stroke-border" stroke-width="2" />
-	<circle cx="200" cy="240" r="11" class="fill-surface stroke-ink-muted" stroke-width="2" />
-	<circle cx="200" cy="90" r="11" class="fill-surface stroke-ink-muted" stroke-width="2" />
-	<circle cx="200" cy="90" r="6" class="memory fill-accent" />
+	<circle cx="200" cy="240" r="11" class="fill-card stroke-muted-foreground" stroke-width="2" />
+	<circle cx="200" cy="90" r="11" class="fill-card stroke-muted-foreground" stroke-width="2" />
+	<circle cx="200" cy="90" r="6" class="memory fill-primary" />
 
 	<g class="short">
-		<circle cx="50" cy="90" r="4" class="hop fill-accent" />
+		<circle cx="50" cy="90" r="4" class="hop fill-primary" />
 	</g>
 	<!-- The pulse turns about this group's origin, which is the centre of the arc. -->
 	<g class="long" transform="translate(200 90)">
-		<circle cx="-150" r="4" class="swing fill-accent" />
+		<circle cx="-150" r="4" class="swing fill-primary" />
 	</g>
 
-	<circle cx="50" cy="90" r="9" class="fill-surface stroke-ink-muted" stroke-width="2" />
-	<circle cx="350" cy="90" r="9" class="fill-accent" />
+	<circle cx="50" cy="90" r="9" class="fill-card stroke-muted-foreground" stroke-width="2" />
+	<circle cx="350" cy="90" r="9" class="fill-primary" />
 </svg>
 
 <style>

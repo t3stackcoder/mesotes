@@ -1,7 +1,8 @@
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { playwright } from '@vitest/browser-playwright';
+import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
 	plugins: [
@@ -17,5 +18,16 @@ export default defineConfig({
 			// needs the document and nothing else.
 			inlineStyleThreshold: Infinity
 		})
-	]
+	],
+	// The components in src/lib/components/ui, each mounted on its own in Chromium (tests/ui).
+	// With reduced motion, so what is tested is each one at rest.
+	test: {
+		include: ['tests/ui/**/*.test.ts'],
+		browser: {
+			enabled: true,
+			headless: true,
+			provider: playwright({ contextOptions: { reducedMotion: 'reduce' } }),
+			instances: [{ browser: 'chromium' }]
+		}
+	}
 });

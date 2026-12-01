@@ -8,8 +8,38 @@
 export const THEMES = ['system', 'light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
 
-/** In order round the colour wheel. Each is a colour token in src/routes/layout.css. */
-export const HUES = ['sky', 'violet', 'fuchsia', 'rose', 'emerald', 'teal'] as const;
+/**
+ * Every colour family in Tailwind's palette, in its own order: round the colour wheel, then the
+ * greys. Each has a `data-hue` rule in src/routes/layout.css.
+ */
+export const HUES = [
+	'red',
+	'orange',
+	'amber',
+	'yellow',
+	'lime',
+	'green',
+	'emerald',
+	'teal',
+	'cyan',
+	'sky',
+	'blue',
+	'indigo',
+	'violet',
+	'purple',
+	'fuchsia',
+	'pink',
+	'rose',
+	'slate',
+	'gray',
+	'zinc',
+	'neutral',
+	'stone',
+	'mauve',
+	'olive',
+	'mist',
+	'taupe'
+] as const;
 export type Hue = (typeof HUES)[number];
 
 /** What the page is drawn in until the visitor chooses. */

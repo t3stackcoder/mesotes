@@ -124,7 +124,7 @@
 			oninvalid={sayFault}
 			oninput={hush}
 			onblur={hush}
-			class="h-11 w-full rounded-md border border-border bg-surface px-3 placeholder:text-ink-muted aria-invalid:border-ink aria-invalid:inset-ring aria-invalid:inset-ring-ink"
+			class="h-11 w-full rounded-md border border-border bg-card px-3 placeholder:text-muted-foreground aria-invalid:border-foreground aria-invalid:inset-ring aria-invalid:inset-ring-foreground"
 		/>
 		{#if fault}
 			<!--
@@ -145,9 +145,9 @@
 		left: 0.75rem;
 		z-index: 1;
 		max-width: calc(100% - 1.5rem);
-		border: 1px solid var(--color-border);
+		border: 1px solid var(--border);
 		border-radius: 0.5rem;
-		background-color: var(--color-surface);
+		background-color: var(--popover);
 		padding: 0.375rem 0.75rem;
 		font-size: 0.875rem;
 		font-weight: 500;
@@ -169,9 +169,9 @@
 		left: 0.875rem;
 		width: 0.5625rem;
 		height: 0.5625rem;
-		border-top: 1px solid var(--color-border);
-		border-left: 1px solid var(--color-border);
-		background-color: var(--color-surface);
+		border-top: 1px solid var(--border);
+		border-left: 1px solid var(--border);
+		background-color: var(--popover);
 		rotate: 45deg;
 		content: '';
 	}
