@@ -1,0 +1,133 @@
+import { WebGPUCacheRenderPipeline } from '@babylonjs/core/Engines/WebGPU/webgpuCacheRenderPipeline.js';
+import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js';
+import type { Hardware } from './hardware.ts';
+import type { Tier } from './quality.ts';
+
+/** A tier, and the fraction of the display's pixels it is drawn at along each axis. */
+export type Level = { tier: Tier; scale: number };
+
+/** One second of frames, as the tuner measured it. Times are in milliseconds. */
+export type Reading = {
+	level: Level;
+	/** The average time from one frame to the next. */
+	interval: number;
+	/** The average time the GPU spent on a frame, where the GPU can be timed. */
+	gpu?: number;
+};
+
+/**
+ * The levels the tuner moves between, cheapest first. A tier gives up some resolution before it
+ * gives up its effects, and the lowest tier gives up the most.
+ */
+const LEVELS: Level[] = [
+	{ tier: 'low', scale: 0.5 },
+	{ tier: 'low', scale: 0.7 },
+	{ tier: 'low', scale: 1 },
+	{ tier: 'medium', scale: 0.8 },
+	{ tier: 'medium', scale: 1 },
+	{ tier: 'high', scale: 0.8 },
+	{ tier: 'high', scale: 1 },
+	{ tier: 'ultra', scale: 1 }
+];
+
+const WINDOW = 1000;
+/**
+ * Windows left unjudged after a change of level, while targets are rebuilt. However long the
+ * shaders then take to compile, the frames drawn off stage meanwhile (see effects.ts) aren't
+ * judged either.
+ */
+const SETTLE = 2;
+
+/**
+ * Holds the scene at the highest level the machine draws within the time a frame has
+ * (see hardware.ts).
+ *
+ * It judges one second of frames at a time. Two seconds over the frame time, and it steps down.
+ * With room to spare, it steps up, and if that step then fails it steps back and never climbs
+ * past that level again, so it can't swing between two levels.
+ *
+ * Where the GPU can be timed (the `timestamp-query` feature), room to spare is measured: the
+ * frame took under half its time. Where it can't, a frame rate that holds says only that the
+ * level fits, not by how much, so the tuner waits longer and then tries.
+ *
+ * `apply` is called with the starting level, and again at each change. Returns a function that
+ * stops the tuner.
+ */
+export function autoTune(
+	engine: WebGPUEngine,
+	{ tier, frameBudget }: Hardware,
+	apply: (level: Level) => void,
+	report?: (reading: Reading) => void
+) {
+	const timed = engine.enabledExtensions.includes('timestamp-query');
+	if (timed) engine.captureGPUFrameTime(true);
+	const patience = timed ? 2 : 5;
+
+	let rung = LEVELS.findLastIndex((level) => level.tier === tier);
+	let ceiling = LEVELS.length - 1;
+	// The current level is the starting guess or a step up, and hasn't yet held for a second.
+	let unproven = true;
+	let settling = SETTLE;
+	let over = 0;
+	let under = 0;
+	let frames = 0;
+	let since = performance.now();
+
+	const step = (by: number) => {
+		rung += by;
+		unproven = by > 0;
+		settling = SETTLE;
+		over = under = 0;
+		apply(LEVELS[rung]);
+	};
+
+	// A hidden page draws no frames, and the wait is not a slow frame.
+	const restart = () => {
+		frames = 0;
+		since = performance.now();
+	};
+	document.addEventListener('visibilitychange', restart);
+
+	const observer = engine.onEndFrameObservable.add(() => {
+		frames++;
+		const now = performance.now();
+		if (now - since < WINDOW) return;
+		const interval = (now - since) / frames;
+		restart();
+
+		// Nanoseconds, averaged over the last second.
+		const gpu = timed ? engine.getGPUFrameTimeCounter().lastSecAverage / 1e6 : undefined;
+		report?.({ level: LEVELS[rung], interval, gpu });
+
+		const compiling =
+			!engine.areAllEffectsReady() || WebGPUCacheRenderPipeline.NumPendingPipelines > 0;
+		if (settling > 0 || compiling) {
+			settling = Math.max(settling - 1, 0);
+			return;
+		}
+
+		if (interval > frameBudget * 1.2 || (gpu !== undefined && gpu > frameBudget * 0.85)) {
+			over++;
+			under = 0;
+		} else {
+			over = 0;
+			unproven = false;
+			under = gpu === undefined || gpu < frameBudget * 0.5 ? under + 1 : 0;
+		}
+
+		if (over >= 2 && rung > 0) {
+			if (unproven) ceiling = rung - 1;
+			step(-1);
+		} else if (under >= patience && rung < ceiling) {
+			step(1);
+		}
+	});
+
+	apply(LEVELS[rung]);
+
+	return () => {
+		document.removeEventListener('visibilitychange', restart);
+		engine.onEndFrameObservable.remove(observer);
+		if (timed) engine.captureGPUFrameTime(false);
+	};
+}

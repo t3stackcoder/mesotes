@@ -413,6 +413,8 @@ test('every control works from the keyboard, in reading order', async ({ page })
 	await expect(page.getByRole('button', { name: 'Accent colour' })).toBeFocused();
 	await page.keyboard.press('Tab');
 	await expect(page.getByRole('link', { name: 'See what makes it fast' })).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(page.getByRole('link', { name: 'See a race wheel in 360°' })).toBeFocused();
 
 	await page.keyboard.press('Tab');
 	const number = page.getByLabel('Number');

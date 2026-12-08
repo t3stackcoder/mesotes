@@ -1,0 +1,138 @@
+import { Constants } from '@babylonjs/core/Engines/constants.js';
+import { HDRFiltering } from '@babylonjs/core/Materials/Textures/Filtering/hdrFiltering.js';
+import { RawCubeTexture } from '@babylonjs/core/Materials/Textures/rawCubeTexture.js';
+// Lets a texture carry the spherical harmonics that light rough surfaces.
+import '@babylonjs/core/Materials/Textures/baseTexture.polynomial.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { CubeMapToSphericalPolynomialTools } from '@babylonjs/core/Misc/HighDynamicRange/cubemapToSphericalPolynomial.js';
+import { ToHalfFloat } from '@babylonjs/core/Misc/halfFloat.js';
+import type { Scene } from '@babylonjs/core/scene.js';
+
+type Triple = [number, number, number];
+
+/** The direction from the scene to the key light: overhead, in front and to the left. */
+export const KEY_LIGHT = new Vector3(-0.5, 1, -0.6).normalize();
+
+/**
+ * The studio's lights, as a photographer would set them for a product: a key softbox, a strip
+ * light behind on each side to draw the edges, a dim fill, and a broad dim card in front, which
+ * is what a face turned to the camera mirrors. `toward` is the direction from the
+ * scene to the light. `width` and `height` are the tangents of half the angles it spans.
+ * `radiance` is linear, where 1 is paper white.
+ */
+const SOFTBOXES: { toward: Triple; width: number; height: number; radiance: Triple }[] = [
+	{ toward: KEY_LIGHT.asArray(), width: 0.55, height: 0.4, radiance: [15, 14.4, 13.5] },
+	{ toward: [1, 0.3, 0.4], width: 0.09, height: 0.9, radiance: [8.1, 8.5, 9] },
+	{ toward: [-1, 0.3, 0.5], width: 0.09, height: 0.9, radiance: [5.4, 5.7, 6] },
+	{ toward: [0.6, 0.3, -1], width: 0.5, height: 0.35, radiance: [2.5, 2.5, 2.5] },
+	{ toward: [0, -0.05, -1], width: 1.5, height: 0.7, radiance: [1.1, 1.1, 1.1] }
+];
+
+/**
+ * The faces of a cube map in the order the GPU holds them: +X, -X, +Y, -Y, +Z, -Z. Each is its
+ * outward axis, then the axes its columns and its rows run along.
+ */
+const FACES: [Triple, Triple, Triple][] = [
+	[[1, 0, 0], [0, 0, -1], [0, -1, 0]],
+	[[-1, 0, 0], [0, 0, 1], [0, -1, 0]],
+	[[0, 1, 0], [1, 0, 0], [0, 0, 1]],
+	[[0, -1, 0], [1, 0, 0], [0, 0, -1]],
+	[[0, 0, 1], [1, 0, 0], [0, -1, 0]],
+	[[0, 0, -1], [-1, 0, 0], [0, -1, 0]]
+];
+
+const dot = (a: Triple, b: Triple) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Triple, b: Triple): Triple => [
+	a[1] * b[2] - a[2] * b[1],
+	a[2] * b[0] - a[0] * b[2],
+	a[0] * b[1] - a[1] * b[0]
+];
+const unit = (a: Triple): Triple => {
+	const length = Math.hypot(...a);
+	return [a[0] / length, a[1] / length, a[2] / length];
+};
+
+/** 0 at a softbox's edge, rising smoothly to 1 a fifth of the way in, as a diffuser does. */
+const feather = (inset: number) => {
+	const t = Math.min(Math.max(inset / 0.2, 0), 1);
+	return t * t * (3 - 2 * t);
+};
+
+/**
+ * Lights the scene with a photo studio that is computed, not downloaded: `size` texels along each
+ * face of a cube. The GPU then blurs it once for every roughness a material can have, so that a
+ * rough surface costs no more to light than a mirror.
+ */
+export async function createStudioEnvironment(scene: Scene, size: number) {
+	const softboxes = SOFTBOXES.map(({ toward, ...softbox }) => {
+		const normal = unit(toward);
+		const right = unit(cross([0, 1, 0], normal));
+		return { ...softbox, normal, right, up: cross(normal, right) };
+	});
+
+	const faces = FACES.map(([axis, columns, rows]) => {
+		const texels = new Float32Array(size * size * 4);
+		for (let row = 0; row < size; row++) {
+			const v = ((row + 0.5) * 2) / size - 1;
+			for (let column = 0; column < size; column++) {
+				const u = ((column + 0.5) * 2) / size - 1;
+				const direction = unit([
+					axis[0] + columns[0] * u + rows[0] * v,
+					axis[1] + columns[1] * u + rows[1] * v,
+					axis[2] + columns[2] * u + rows[2] * v
+				]);
+
+				// The unlit room: near black, and a little brighter toward the ceiling.
+				const room = 0.02 + 0.05 * Math.max(direction[1], 0);
+				const texel = (row * size + column) * 4;
+				texels.fill(room, texel, texel + 3);
+				texels[texel + 3] = 1;
+
+				for (const { normal, right, up, width, height, radiance } of softboxes) {
+					const facing = dot(direction, normal);
+					if (facing <= 0) continue;
+					const lit =
+						feather(1 - Math.abs(dot(direction, right) / facing) / width) *
+						feather(1 - Math.abs(dot(direction, up) / facing) / height);
+					for (let channel = 0; channel < 3; channel++) {
+						texels[texel + channel] += radiance[channel] * lit;
+					}
+				}
+			}
+		}
+		return texels;
+	});
+
+	const texture = new RawCubeTexture(
+		scene,
+		// Half floats, which every GPU can filter. Not all can filter full ones.
+		faces.map((face) => Uint16Array.from(face, (value) => ToHalfFloat(value))),
+		size,
+		Constants.TEXTUREFORMAT_RGBA,
+		Constants.TEXTURETYPE_HALF_FLOAT,
+		true,
+		false,
+		Constants.TEXTURE_TRILINEAR_SAMPLINGMODE
+	);
+	texture.gammaSpace = false;
+	const [right, left, up, down, front, back] = faces;
+	texture.sphericalPolynomial = CubeMapToSphericalPolynomialTools.ConvertCubeMapToSphericalPolynomial(
+		{
+			size,
+			right,
+			left,
+			up,
+			down,
+			front,
+			back,
+			format: Constants.TEXTUREFORMAT_RGBA,
+			type: Constants.TEXTURETYPE_FLOAT,
+			gammaSpace: false
+		},
+		// Diffuse light is too smooth to need more.
+		32
+	);
+	await new HDRFiltering(scene.getEngine()).prefilter(texture);
+	scene.environmentTexture = texture;
+	return texture;
+}
