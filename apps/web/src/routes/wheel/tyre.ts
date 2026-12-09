@@ -243,11 +243,13 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 	// from the sidewall to short of the first groove on the outside and into the last groove on
 	// the inside. The short ones notch the shoulders between them, and the two middle ribs.
 	const edge = middle - 0.003;
+	// A slot ends short of the tread's edge, in a wall this long that is steep enough to be in shadow.
+	const END = 0.0015;
 	const lip = (groove: number, side: number) => GROOVES[groove][0] + (side * GROOVES[groove][1]) / 2;
 	const long: Knot[][] = [
 		[
 			[-edge, 0, 0.003],
-			[-edge + 0.006, 0.003, 0.003],
+			[-edge + END, 0.003, 0.003],
 			[-0.108, 0.0055, 0.0028],
 			[-0.078, 0.0055, 0.002],
 			[-0.066, 0, 0.0012]
@@ -255,14 +257,14 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 		[
 			[lip(2, 1), 0.0055, 0.0022],
 			[0.108, 0.0055, 0.0026],
-			[edge - 0.006, 0.003, 0.0028],
+			[edge - END, 0.003, 0.0028],
 			[edge, 0, 0.0028]
 		]
 	];
 	const short: Knot[][] = [
 		[
 			[-edge, 0, 0.0025],
-			[-edge + 0.006, 0.0028, 0.0025],
+			[-edge + END, 0.0028, 0.0025],
 			[-0.108, 0.0045, 0.0022],
 			[-0.097, 0, 0.001]
 		],
@@ -277,7 +279,7 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 		[
 			[0.097, 0, 0.001],
 			[0.108, 0.0045, 0.0022],
-			[edge - 0.006, 0.0028, 0.0025],
+			[edge - END, 0.0028, 0.0025],
 			[edge, 0, 0.0025]
 		]
 	];
@@ -315,18 +317,16 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 	const starts = [0];
 	for (const each of stretch) starts.push(starts[starts.length - 1] + (each / whole) * TURN);
 
-	// Eight rows to a block. A slot has a row for each lip and for each foot of its two walls.
-	// Short slots sit where the block begins and long ones halfway along it.
-	const ROWS: [set: Knot[][], place: number, side: number, foot: boolean][] = [
-		[short, 0, -1, false],
-		[short, 0, -1, true],
-		[short, 0, 1, true],
-		[short, 0, 1, false],
-		[long, 0.5, -1, false],
-		[long, 0.5, -1, true],
-		[long, 0.5, 1, true],
-		[long, 0.5, 1, false]
-	];
+	// Twelve rows to a block. Each of a slot's two walls has a row at its lip, one at its foot,
+	// and one just under the lip: each is some part of the way down the wall. Without the middle one a
+	// wall would fade from the light of the tread's face to the dark of the slot's floor, where
+	// it is truly as dark as the floor from just under its lip. Short slots sit where the block
+	// begins and long ones halfway along it.
+	const UNDER = 0.1;
+	const WALLS = [-1, 1].flatMap((side) => [0, UNDER, 1].map((below) => [side, side < 0 ? below : 1 - below]));
+	const ROWS = ([[short, 0], [long, 0.5]] as [set: Knot[][], place: number][]).flatMap(([set, place]) =>
+		WALLS.map(([side, below]) => ({ set, place, side, below }))
+	);
 	/** How far a slot's wall leans back, half the width of a slot that isn't there, and half the length of a wear bar. */
 	const [LEAN, SHUT, BAR] = [0.0008, 0.002, 0.005];
 	/** The slots cross the tread's face at a slant, and run straight down its shoulders. */
@@ -352,24 +352,25 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 			// The row past the last is the first again, a turn on.
 			const block = Math.floor(row / ROWS.length);
 			const [pitch, turns] = [block % PITCHES, Math.floor(block / PITCHES)];
-			const [set, place, side, foot] = ROWS[row % ROWS.length];
+			const { set, place, side, below } = ROWS[row % ROWS.length];
 			const slot = set === long ? slots.long : slots.short;
 
+			// How deep the foot of the wall is here, and half the width of the cut it stands in.
 			let { depth, half } = groove;
-			if (foot && slot && slot.depth > depth) ({ depth, half } = slot);
+			if (below && slot && slot.depth > depth) ({ depth, half } = slot);
 			// Every eighth long slot's place in a groove is a wear bar.
-			if (foot && set === long && groove.depth && pitch % 8 === 0) depth -= WEAR_BAR;
+			if (below && set === long && groove.depth && pitch % 8 === 0) depth -= WEAR_BAR;
+			const sunk = groove.depth + below * (depth - groove.depth);
 
-			const sideways =
-				side * Math.max((slot?.half ?? (groove.depth ? BAR : SHUT)) - (foot ? LEAN : 0), 0.0004);
+			const sideways = side * Math.max((slot?.half ?? (groove.depth ? BAR : SHUT)) - below * LEAN, 0.0004);
 			const angle =
 				turns * TURN +
 				starts[pitch] +
 				place * (starts[pitch + 1] - starts[pitch]) +
 				(sideways + slant) / TYRE_RADIUS;
-			const cut = radius - depth * out[0];
+			const cut = radius - sunk * out[0];
 			return {
-				position: [cut * Math.cos(angle), cut * Math.sin(angle), along - depth * out[1]],
+				position: [cut * Math.cos(angle), cut * Math.sin(angle), along - sunk * out[1]],
 				uv: [angle / TURN, (across + middle) / (2 * middle)],
 				// The foot of a cut sees the sky through its mouth and nothing else.
 				openness: depth > 0 ? half / Math.hypot(half, depth) : 1

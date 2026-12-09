@@ -1,11 +1,27 @@
 import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { revolve } from '#lib/webgpu/geometry.ts';
+import { createSheet, letter, texelsOf } from '#lib/webgpu/lettering.ts';
 import { material } from '#lib/webgpu/materials.ts';
 import { chamfer, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
 import { dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
 import { INLET } from './caliper.ts';
-import { aim, boltHead, copies, nut, thread, tube, TURN, washer, type Build } from './parts.ts';
+import {
+	aim,
+	boltHead,
+	copies,
+	GRAIN,
+	LETTERS,
+	nut,
+	spotFace,
+	stamped,
+	thread,
+	tube,
+	TURN,
+	washer,
+	witness,
+	type Build
+} from './parts.ts';
 import { HOUSING_BACK, RETAINER, SCREWS } from './upright.ts';
 
 /*
@@ -69,7 +85,8 @@ const bracket: Solid = (x, y, z) => {
 	return join(foot, tab, 0.002);
 };
 
-export function createLine({ scene, quality, finish }: Build) {
+export function createLine(build: Build) {
+	const { scene, quality, finish } = build;
 	const neckWay = new Vector3(Math.cos(NECK_TURN), Math.sin(NECK_TURN), 0);
 	const eyeAt = new Vector3(INLET[0], INLET[1], INLET[2] + SEAL + EYE_HALF);
 	const union = new Vector3(TAB, UNION_UP, UNION_BACK);
@@ -83,7 +100,8 @@ export function createLine({ scene, quality, finish }: Build) {
 		banjo,
 		[-EYE - 0.001, -EYE - 0.001, -EYE_HALF - 0.001],
 		[NECK_LENGTH + 0.003, EYE + 0.001, EYE_HALF + 0.001],
-		fine
+		fine,
+		GRAIN
 	);
 	eye.rotation.z = NECK_TURN;
 	eye.position = eyeAt;
@@ -93,9 +111,42 @@ export function createLine({ scene, quality, finish }: Build) {
 	const seals = copies(seal, [0, SEAL + 2 * EYE_HALF], (copy, along) =>
 		copy.position.set(INLET[0], INLET[1], INLET[2] + along)
 	);
-	const bolt = boltHead('banjo bolt', scene, { flat: 0.0064, height: 0.0062, flange: 0.0076 });
-	bolt.position.set(INLET[0], INLET[1], INLET[2] + 2 * (SEAL + EYE_HALF));
+	const [BOLT, BOLT_HEIGHT, STACK] = [0.0064, 0.0062, 2 * (SEAL + EYE_HALF)];
+	const bolt = boltHead('banjo bolt', scene, { flat: BOLT, height: BOLT_HEIGHT, flange: 0.0076 });
 	bolt.material = finish.titanium;
+	const boltMark = stamped(build, 'banjo bolt mark', 'titanium', 'M10 x 1.0', [0.0062, 0.0039], BOLT_HEIGHT);
+	// The stripe of lacquer that says it is tight: over the bolt's head and down one of its flats,
+	// down the side of the banjo's eye, and onto the caliper, on the side away from the hose.
+	const stripe = witness(
+		'banjo bolt stripe',
+		scene,
+		[
+			[0.0039, BOLT_HEIGHT],
+			[BOLT, BOLT_HEIGHT],
+			[BOLT, 0.0015],
+			[0.00765, 0.0015],
+			[0.00765, 0],
+			[EYE - 0.0001, 0],
+			[EYE - 0.0001, -SEAL],
+			[EYE, -SEAL - 0.0008],
+			[EYE, 0.0008 + SEAL - STACK],
+			[EYE - 0.0001, SEAL - STACK],
+			[EYE - 0.0001, -STACK],
+			[EYE + 0.0042, -STACK]
+		],
+		0.002
+	);
+	stripe.material = finish.marker;
+	// A corner of the head is at angle 0, and the stripe lies over the middle of a flat. It
+	// crosses the writing on the head where that breaks, at angle 0.
+	const STRIPE_TURN = NECK_TURN + Math.PI;
+	bolt.rotation.z = STRIPE_TURN + Math.PI / 6;
+	boltMark.rotation.z = stripe.rotation.z = STRIPE_TURN;
+	for (const part of [bolt, boltMark, stripe]) part.position.set(INLET[0], INLET[1], INLET[2] + STACK);
+	// The caliper's crown is faced for the lower seal.
+	const seat = spotFace('banjo seat', scene, EYE + 0.0024, 0.003);
+	seat.position.set(INLET[0], INLET[1], INLET[2]);
+	seat.material = finish.aluminium;
 
 	// A sleeve is crimped over each end of the hose, in two bands, onto the neck of its fitting.
 	const sleeve = revolve(
@@ -174,10 +225,8 @@ export function createLine({ scene, quality, finish }: Build) {
 	const braid = dataTexture(scene, normalsFromHeights(heights, BRAID, BRAID, 10), BRAID, BRAID);
 	const shade = dataTexture(scene, tones, BRAID, BRAID, true);
 	// Six crossings around the hose, and as many along it as keep them square.
-	const length = path.reduce(
-		(sum, point, index) => sum + Vector3.Distance(point, path[index && index - 1]),
-		0
-	);
+	let length = 0;
+	const reached = path.map((point, index) => (length += Vector3.Distance(point, path[index && index - 1])));
 	for (const texture of [braid, shade]) {
 		[texture.uScale, texture.vScale] = [6, Math.round((6 * length) / (TURN * HOSE))];
 	}
@@ -189,6 +238,29 @@ export function createLine({ scene, quality, finish }: Build) {
 		normal: braid
 	});
 
+	// A sleeve of black plastic is shrunk onto the hose near the union, and says what the hose is
+	// and when it was made, as the law asks of a brake hose. It says it on two sides.
+	const [LABEL_FROM, LABEL_TO, LABEL] = [0.038, 0.013, HOSE + 0.0004];
+	const labelled = reached.flatMap((along, index) =>
+		along > length - LABEL_FROM && along < length - LABEL_TO ? [index] : []
+	);
+	const label = tube('hose label', scene, labelled.map((index) => path[index]), LABEL);
+	const size = quality.textureSize / 4;
+	const sheet = createSheet(size, size, () => reached[labelled[labelled.length - 1]] - reached[labelled[0]], TURN * LABEL);
+	sheet.context.fillStyle = 'rgb(28 28 30)';
+	sheet.context.fillRect(0, 0, size, size);
+	sheet.context.fillStyle = 'rgb(226 226 220)';
+	['MESOTES 600-03', 'DOT  1/8 HL  24/26'].forEach((line, index) => {
+		for (const side of [0, 0.5]) {
+			letter(sheet, line, { at: [0.5, side + 0.03 + index * 0.16], height: 0.0015, family: LETTERS, weight: 700, spacing: 0.12 });
+		}
+	});
+	const print = dataTexture(scene, texelsOf(sheet), size, size, true);
+	// It is written across the sheet and read along the hose, a quarter turn from the way a
+	// tube's texture runs.
+	print.wAng = -Math.PI / 2;
+	label.material = material(scene, 'hose label', { colour: [1, 1, 1], picture: print, metallic: 0, roughness: 0.42 });
+
 	// The bracket, and the union through its tab: a threaded body with a shoulder, a nut behind
 	// the tab to lock it there, and a cap on the end the car's line would be screwed to.
 	const stand = sculpt(
@@ -197,7 +269,8 @@ export function createLine({ scene, quality, finish }: Build) {
 		bracket,
 		[TAB - 0.016, SCREW[1] - 0.009, FOOT_TOP - FOOT - 0.001],
 		[TAB + 0.002, UNION_UP + 0.012, UNION_BACK + 0.012],
-		fine
+		fine,
+		GRAIN
 	);
 	stand.material = finish.plated;
 	const [JAM, BARE] = [0.0045, 0.003];
@@ -224,5 +297,5 @@ export function createLine({ scene, quality, finish }: Build) {
 		part.material = plating;
 	}
 
-	return [eye, ...seals, bolt, ...sleeves, hose, stand, body, shoulder, swivel, jam, cap];
+	return [eye, ...seals, seat, bolt, boltMark, stripe, ...sleeves, hose, label, stand, body, shoulder, swivel, jam, cap];
 }

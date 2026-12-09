@@ -1,9 +1,9 @@
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { meshFrom, revolve } from '#lib/webgpu/geometry.ts';
+import { meshFrom, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
 import { material } from '#lib/webgpu/materials.ts';
 import { dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
-import { around, capScrew, TURN, washer, type Build } from './parts.ts';
+import { around, capScrew, finishFor, lengthOf, stamped, TURN, washer, type Build } from './parts.ts';
 
 /*
  * The brake disc: a drilled iron ring, screwed to the aluminium bell that carries it on the hub.
@@ -159,7 +159,8 @@ function drilledPlate(name: string, scene: Scene, outside: number, inside: numbe
 }
 
 /** The disc and its bell, about the axle. */
-export function createDisc({ scene, quality, finish }: Build) {
+export function createDisc(build: Build) {
+	const { scene, quality, finish } = build;
 	// The pads keep the faces bright, and score them in fine rings, each a little higher or lower
 	// than the next.
 	const [ROWS, AROUND] = [512, 4];
@@ -200,25 +201,30 @@ export function createDisc({ scene, quality, finish }: Build) {
 	// The bell is a hat: its crown bolts to the hub, and the ring is screwed to its brim.
 	const BRIM = [0.121, 0.14];
 	const [BRIM_FACE, SCREWS] = [0.0075, 0.1315];
-	const bell = revolve(
-		'bell',
-		scene,
-		[
-			[0.07, 0.004],
-			[0.113, 0.004],
-			[BRIM[0], BRIM_FACE],
-			[BRIM[1] - 0.001, BRIM_FACE],
-			[BRIM[1], BRIM_FACE + 0.001],
-			[BRIM[1], 0.012],
-			[0.07, 0.012],
-			[0.07, 0.004]
-		],
-		{ segments: quality.segments }
-	);
-	bell.material = finish.anodised;
+	const CROWN = 0.004;
+	const bellProfile: ProfilePoint[] = [
+		[0.07, CROWN],
+		[0.113, CROWN],
+		[BRIM[0], BRIM_FACE],
+		[BRIM[1] - 0.001, BRIM_FACE],
+		[BRIM[1], BRIM_FACE + 0.001],
+		[BRIM[1], 0.012],
+		[0.07, 0.012],
+		[0.07, CROWN]
+	];
+	const bell = revolve('bell', scene, bellProfile, { segments: quality.segments });
+	bell.material = finishFor(build, 'anodised', lengthOf(bellProfile));
+	// What the disc is, and how thin it may wear, is etched around the crown by a laser, which
+	// leaves black anodising pale. The mark is built looking up the axle, and the crown looks down it.
+	const bellMark = stamped(build, 'bell mark', 'anodised', 'MESOTES   ·   410 x 36   ·   MIN TH 34.0 mm', [0.1065, 0.0945], -CROWN, {
+		times: 3,
+		height: 0.0042,
+		tone: 9
+	});
+	bellMark.rotation.x = Math.PI;
 	// Ten titanium screws through the brim, each on a steel washer.
-	const WASHER = 0.0012;
-	const seat = washer('bell washer', scene, 0.0066, WASHER);
+	const WASHER = 0.001;
+	const seat = washer('bell washer', scene, 0.0058, WASHER);
 	seat.material = finish.stainless;
 	const screw = capScrew('bell screw', scene, 0.0046, 0.0052);
 	screw.material = finish.titanium;
@@ -229,5 +235,5 @@ export function createDisc({ scene, quality, finish }: Build) {
 		part.bakeCurrentTransformIntoVertices();
 		return around(part, 10);
 	});
-	return [...plates, ...around(vane, 48), bell, ...screwed];
+	return [...plates, ...around(vane, 48), bell, bellMark, ...screwed];
 }

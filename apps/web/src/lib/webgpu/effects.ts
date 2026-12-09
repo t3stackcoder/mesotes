@@ -108,9 +108,22 @@ export function createEffects(
 	// drawn again two frames after the last of its shaders is ready.
 	const offstage = new RenderTargetTexture('offstage', 16, scene);
 	camera.outputRenderTarget = offstage;
+	// A part's pipelines are compiled when it is first drawn, each on a thread of its own, and the
+	// browser gives those threads the processor before it gives it to the page. Drawn all at once,
+	// the parts take every thread the machine has, and the page stands still until they are done.
+	// So the casters leave the frame here, and come back after each frame for as long as fewer
+	// pipelines are compiling than would take half the machine's threads.
+	const room = Math.ceil(navigator.hardwareConcurrency / 2);
+	const entering = casters.filter((caster) => caster.isEnabled(false));
+	for (const caster of entering) caster.setEnabled(false);
+	const enter = (count: number) => {
+		for (const caster of entering.splice(0, count)) caster.setEnabled(true);
+	};
 	let whole = 0;
 	const staging = scene.onAfterRenderObservable.add(() => {
-		const compiling = !camera.isReady(true) || WebGPUCacheRenderPipeline.NumPendingPipelines > 0;
+		enter(room - WebGPUCacheRenderPipeline.NumPendingPipelines);
+		const compiling =
+			entering.length > 0 || !camera.isReady(true) || WebGPUCacheRenderPipeline.NumPendingPipelines > 0;
 		whole = compiling ? 0 : whole + 1;
 		if (whole < 3) return;
 		camera.outputRenderTarget = null;
@@ -125,6 +138,7 @@ export function createEffects(
 
 	return () => {
 		scene.onAfterRenderObservable.remove(staging);
+		enter(entering.length);
 		camera.outputRenderTarget = null;
 		offstage.dispose();
 		for (const pipeline of pipelines) pipeline.dispose();

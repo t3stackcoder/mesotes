@@ -68,6 +68,38 @@ export function grain(scene: Scene, size: number, depth: number) {
 }
 
 /**
+ * A tile of fine lines that run the way u grows, each a little higher or lower than the next and
+ * `depth` texels high at most: what a lathe's tool leaves on a part turned about its axis. There
+ * are `lines` of them to a repeat of v.
+ */
+export function turned(scene: Scene, lines: number, depth: number) {
+	const WIDTH = 4;
+	const heights = new Float32Array(lines * WIDTH);
+	for (let line = 0; line < lines; line++) heights.fill(Math.random(), line * WIDTH, (line + 1) * WIDTH);
+	return dataTexture(scene, normalsFromHeights(heights, WIDTH, lines, depth), WIDTH, lines);
+}
+
+/**
+ * A tile of the passes a mill's cutter leaves across a face, which run the way u grows: each a
+ * shallow hollow between two cusps, and each a little higher or lower than the next. The relief
+ * is `depth` texels high at most, and there are `passes` of them to a repeat of v.
+ */
+export function milled(scene: Scene, passes: number, depth: number) {
+	// Texels along a pass, which is the same all along, and across one.
+	const [WIDTH, ACROSS] = [4, 8];
+	const heights = new Float32Array(passes * ACROSS * WIDTH);
+	for (let pass = 0; pass < passes; pass++) {
+		const level = Math.random();
+		for (let row = 0; row < ACROSS; row++) {
+			const off = (row + 0.5) / ACROSS - 0.5;
+			const start = (pass * ACROSS + row) * WIDTH;
+			heights.fill((level + 4 * off * off) / 2, start, start + WIDTH);
+		}
+	}
+	return dataTexture(scene, normalsFromHeights(heights, WIDTH, passes * ACROSS, depth), WIDTH, passes * ACROSS);
+}
+
+/**
  * A tile of smooth random relief, as heights from 0 to 1, with `bumps` of them along each edge:
  * the orange peel of sprayed paint. It wraps at its edges.
  */

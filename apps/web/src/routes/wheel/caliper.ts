@@ -17,12 +17,17 @@ import {
 	copies,
 	fastener,
 	LETTERS,
+	lockNut,
 	nut,
+	outline,
 	socket,
+	spotFace,
+	stamped,
 	threadedEnd,
 	tube,
 	TURN,
 	washer,
+	witness,
 	type Build
 } from './parts.ts';
 
@@ -64,11 +69,21 @@ const [PIN_ALONG, PIN_OUT] = [0.056, 0.2135];
  * that a pad bears as hard at its trailing end as at its leading.
  */
 const PISTON_OUT = 0.166;
+/** Their bores, in millimetres, in the same order. */
+const BORES = [38, 35, 32];
 const PISTONS = [0.0245, 0.0228, 0.0212].map((housing, index) => ({
 	x: PISTON_OUT * Math.sin((index - 1) * 0.36),
 	y: PISTON_OUT * Math.cos((index - 1) * 0.36),
 	housing
 }));
+
+/** The cap that closes each bore of the outer half is this much smaller than the bore's housing. */
+const CAP_INSET = 0.008;
+/**
+ * The crowns of the inner half are as they were cast, and rise this far to their middles. The
+ * middle one is faced flat for the banjo.
+ */
+const DOME = 0.0016;
 
 /** An end of the body: how far along the caliper, and how far out, a point 1 from the axle on it is. */
 const END = [Math.sin(BODY_SPAN), Math.cos(BODY_SPAN)];
@@ -98,9 +113,14 @@ const body: Solid = (x, y, z) => {
 	// its outer corners cut off. The casting swells past the ring's inner edge around each piston.
 	const ends = across * END[1] - y * END[0];
 	let housings = Infinity;
-	for (const piston of PISTONS) {
-		housings = Math.min(housings, fromAxis(x - piston.x, y - piston.y) - piston.housing);
-	}
+	let wells = Infinity;
+	let rise = 0;
+	PISTONS.forEach((piston, index) => {
+		const from = fromAxis(x - piston.x, y - piston.y);
+		housings = Math.min(housings, from - piston.housing);
+		wells = Math.min(wells, from - (piston.housing - CAP_INSET) / 2);
+		if (index !== 1) rise = Math.max(rise, DOME * (1 - (from / piston.housing) ** 2));
+	});
 	const outline = meet(
 		chamfer(radius - BODY_OUTER, ends, 0.014),
 		join(BODY_INNER - radius, housings - 0.004, 0.007),
@@ -110,8 +130,10 @@ const body: Solid = (x, y, z) => {
 	// a chamfer around each, and a housing leaves the wall in a fillet.
 	const wall = meet(outline, out - WALL, 0.004);
 	const band = chamfer(Math.max(outline, BAND_INNER - radius), out - BAND, BEVEL);
-	const crowns = chamfer(housings, out - CROWN, BEVEL);
+	const crowns = chamfer(housings, out - CROWN - (z > MIDDLE ? rise : 0), BEVEL);
 	let solid = join(Math.min(wall, band), crowns, 0.004);
+	// Under each cap of the outer half is the mouth of its bore, which the cap's socket is sunk in.
+	solid = cut(solid, Math.max(wells, z - (MIDDLE - CROWN + 0.008)), 0);
 
 	const port = Math.max(
 		fromAxis(across * END[0] + y * END[1] - PORT_OUT, out - PORT_ALONG) - PORT,
@@ -265,7 +287,7 @@ export function createCaliper(build: Build) {
 	marks.context.fillStyle = 'rgb(255 255 255)';
 	for (const [line, v] of [
 		['MB6 · 20.4126.03', 0.29],
-		['38 · 35 · 32 · L', 0.71]
+		[`${BORES.join(' · ')} · L`, 0.71]
 	] as const) {
 		letter(marks, line, { at: [0.5, v], height: 0.0042, family: LETTERS, weight: 800, spacing: 0.12 });
 	}
@@ -294,8 +316,8 @@ export function createCaliper(build: Build) {
 
 	// Each bore of the outer half was cut from outside, and is closed by a titanium cap screwed
 	// into its crown, with a socket for the key that tightens it.
-	const caps = PISTONS.map(({ x, y, housing }, index) => {
-		const [radius, height] = [housing - 0.008, 0.0024];
+	const caps = PISTONS.flatMap(({ x, y, housing }, index) => {
+		const [radius, height] = [housing - CAP_INSET, 0.0024];
 		const cap = fastener(`bore cap ${index + 1}`, scene, [
 			circle(radius, 0),
 			circle(radius, height - 0.0005),
@@ -305,10 +327,21 @@ export function createCaliper(build: Build) {
 			circle(radius * 0.72, height - 0.0007),
 			...socket(radius * 0.3, height - 0.0007, 0.0045)
 		]);
-		cap.rotation.x = Math.PI;
-		cap.position.set(x, y, MIDDLE - CROWN);
 		cap.material = finish.titanium;
-		return cap;
+		// Etched around it: its bore, and the torque it is tightened to.
+		const etched = stamped(
+			build,
+			`bore cap mark ${index + 1}`,
+			'titanium',
+			`${BORES[index]} MM  ·  45 Nm`,
+			[radius - 0.0009, radius * 0.79],
+			height
+		);
+		for (const part of [cap, etched]) {
+			part.rotation.x = Math.PI;
+			part.position.set(x, y, MIDDLE - CROWN);
+		}
+		return [cap, etched];
 	});
 
 	// The pads: friction material on a steel plate, one each side of the disc.
@@ -350,13 +383,19 @@ export function createCaliper(build: Build) {
 		{ segments: 16 }
 	);
 	const pinHead = buttonScrew('pad pin head', scene, 0.0052, 0.0031);
-	const pinNut = nut('pad pin nut', scene, 0.005, 0.005, 0.003);
-	const pinEnd = threadedEnd('pad pin end', scene, 0.003, 0.0072, 0.001);
-	const pins = [pin, pinHead, pinNut, pinEnd].flatMap((part) => {
-		part.material = finish.stainless;
+	const pinNut = lockNut('pad pin nut', scene, { flat: 0.0042, height: 0.0056, bore: 0.003, flange: 0.0066 });
+	const pinEnd = threadedEnd('pad pin end', scene, 0.003, 0.0076, 0.001);
+	// The paint is faced off the band under each, so that it seats on metal.
+	const headSeat = spotFace('pad pin head seat', scene, 0.0068, 0.0025);
+	const nutSeat = spotFace('pad pin nut seat', scene, 0.0076, 0.003);
+	for (const part of [pin, pinHead, pinEnd]) part.material = finish.stainless;
+	pinNut.material = finish.plated;
+	headSeat.material = nutSeat.material = finish.aluminium;
+	const pins = [pin, pinHead, headSeat, pinNut, pinEnd, nutSeat].flatMap((part) => {
+		const front = part === pinHead || part === headSeat;
 		return copies(part, pinned, (copy, { x, y }) => {
-			copy.position.set(x, y, part === pinHead ? MIDDLE - BAND : part === pin ? MIDDLE : MIDDLE + BAND);
-			if (part === pinHead) copy.rotation.x = Math.PI;
+			copy.position.set(x, y, front ? MIDDLE - BAND : part === pin ? MIDDLE : MIDDLE + BAND);
+			if (front) copy.rotation.x = Math.PI;
 		});
 	});
 	// Under each pin a sprung steel cross bears on the pads, to keep them from rattling.
@@ -392,12 +431,44 @@ export function createCaliper(build: Build) {
 		flange: 0.0102,
 		points: 12
 	});
-	const mounts = [mountWasher, mountBolt].flatMap((part) => {
-		part.material = finish.titanium;
-		return copies(part, [-LUG_ALONG, LUG_ALONG], (copy, along) =>
-			copy.position.set(along, LUG_OUT, EAR_BACK + (part === mountBolt ? MOUNT_WASHER : 0))
-		);
+	mountWasher.material = mountBolt.material = finish.titanium;
+	const mountMark = stamped(build, 'caliper bolt mark', 'titanium', 'MES  TI-6AL-4V', [0.0063, 0.004], 0.0095, {
+		height: 0.001
 	});
+	// Once it is tightened it is striped with lacquer: over its head and down between two of its
+	// points, over its flange and its washer, and down the chamfer of the ear it holds, on the
+	// side away from the axle. Heights are from the ear's face.
+	const up = (height: number) => MOUNT_WASHER + height;
+	const mountStripe = witness(
+		'caliper bolt stripe',
+		scene,
+		[
+			[0.0041, up(0.0095)],
+			[0.0066, up(0.0095)],
+			[0.00705, up(0.0092)],
+			[0.00705, up(0.00228)],
+			[0.0084, up(0.00228)],
+			[0.0102, up(0.00103)],
+			[0.0102, up(0)],
+			[0.01125, up(0)],
+			[0.012, up(-0.00075)],
+			[0.012, 0],
+			[0.0125, 0],
+			[0.016, -0.0035]
+		],
+		0.0022
+	);
+	mountStripe.material = finish.marker;
+	const mounts = [mountWasher, mountBolt, mountMark, mountStripe].flatMap((part) =>
+		copies(part, [-LUG_ALONG, LUG_ALONG], (copy, along) => {
+			const raised = part === mountBolt || part === mountMark;
+			copy.position.set(along, LUG_OUT, EAR_BACK + (raised ? MOUNT_WASHER : 0));
+			// A corner of the head is at angle 0, and the stripe runs down between two. The writing
+			// on the head breaks at angle 0, and the stripe crosses it there.
+			const away = Math.atan2(LUG_OUT, along);
+			copy.rotation.z = part === mountBolt ? away + TURN / 24 : away;
+		})
+	);
 
 	// What is screwed into the ports is built along the axle and aimed out of its end of the
 	// body. An end is given by which way along the caliper it lies.
@@ -410,23 +481,40 @@ export function createCaliper(build: Build) {
 	// In the end that is uppermost once the caliper is in its place, a bleed screw for each half,
 	// its nipple under a rubber cap.
 	const upper = ports(-1);
-	const bleedScrew = nut('bleed screw', scene, 0.0045, 0.0055, 0.0028);
+	const [HEX, HEX_FOOT, HEX_TOP] = [0.005, 0.0012, 0.0062];
+	const hex = outline(HEX);
+	const bleedScrew = fastener('bleed screw', scene, [
+		// A shoulder that seats in the port, six flats for the spanner, and the neck of the nipple.
+		circle(0.0036, 0),
+		circle(0.0036, HEX_FOOT),
+		circle(HEX, HEX_FOOT),
+		(angle) => [hex(angle), HEX_FOOT + (hex(angle) - HEX) * 0.7],
+		(angle) => [hex(angle), HEX_TOP - (hex(angle) - HEX) * 0.7],
+		circle(HEX, HEX_TOP),
+		circle(0.0032, HEX_TOP),
+		circle(0.0032, HEX_TOP + 0.0012)
+	]);
 	bleedScrew.material = finish.plated;
-	const bleedCap = revolve(
-		'bleed cap',
-		scene,
-		[
-			[0.0028, 0.0055],
-			[0.0047, 0.0055],
-			[0.0047, 0.0068],
-			[0.0042, 0.0073],
-			[0.0042, 0.0135],
-			...arc([0.0027, 0.0135], 0.0015, 0, Math.PI / 2, 4),
-			[0, 0.015]
-		],
-		{ segments: 24 }
-	);
+	// The cap is pressed on over the nipple: a rolled lip with a tab to pull it off by, and a
+	// body that tapers to a round top.
+	const LIP = HEX_TOP + 0.0009;
+	const tab = (angle: number) => 0.0026 * Math.max(Math.cos(angle), 0) ** 16;
+	const bleedCap = fastener('bleed cap', scene, [
+		circle(0.003, LIP - 0.0006),
+		circle(0.0046, LIP - 0.0006),
+		(angle) => [0.005 + tab(angle), LIP],
+		(angle) => [0.005 + tab(angle), LIP + 0.0005],
+		circle(0.0043, LIP + 0.0012),
+		circle(0.0039, LIP + 0.0068),
+		...arc([0.0025, LIP + 0.0068], 0.0014, 0, Math.PI / 2, 4)
+			.slice(1)
+			.map(([out, along]) => circle(out, along)),
+		circle(0, LIP + 0.0082)
+	]);
 	bleedCap.material = finish.rubber;
+	// Each port's boss is faced for what is screwed into it.
+	const portSeat = spotFace('port seat', scene, PORT - 0.0008, 0.003);
+	portSeat.material = finish.aluminium;
 	const bleeds = [bleedScrew, bleedCap].flatMap((part) =>
 		copies(part, upper.at, (copy, at) => {
 			aim(copy, upper.outward);
@@ -443,6 +531,14 @@ export function createCaliper(build: Build) {
 		aim(copy, lower.outward);
 		copy.position = at;
 	});
+	const portSeats = copies(
+		portSeat,
+		[upper, lower].flatMap(({ outward, at }) => at.map((foot) => ({ outward, foot }))),
+		(copy, { outward, foot }) => {
+			aim(copy, outward);
+			copy.position = foot;
+		}
+	);
 	const outFromAxle = new Vector3(END[0], END[1], 0);
 	// Its path up to the middle of the disc: how far out of the port's boss, how far out from the
 	// axle, and how far along the axle from the port. The rest mirrors it.
@@ -472,5 +568,5 @@ export function createCaliper(build: Build) {
 	);
 	pipe.material = finish.stainless;
 
-	return [cast, name, marked, ...caps, ...pads, ...pins, ...springs, ...mounts, ...bleeds, ...pipeNuts, pipe];
+	return [cast, name, marked, ...caps, ...pads, ...pins, ...springs, ...mounts, ...bleeds, ...pipeNuts, ...portSeats, pipe];
 }

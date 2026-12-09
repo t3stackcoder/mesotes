@@ -97,7 +97,8 @@ export function meshFrom(
  * than 30 degrees stay sharp, and the rest are smooth.
  *
  * `segments` is the divisions of a full turn. `turn` is the part of a turn to sweep, from the
- * angle `from` (in radians). A part turn of a closed, convex profile is capped at both ends.
+ * angle `from` (in radians). A part turn of a closed, convex profile is capped at both ends, and
+ * one of an open profile is a patch with nothing behind it.
  *
  * Texture coordinates run once around the turn in u, and 0 to 1 along the profile in v.
  */
@@ -159,7 +160,8 @@ export function revolve(
 		}
 	}
 
-	if (turn < 1) {
+	const [first, last] = [profile[0], profile[profile.length - 1]];
+	if (turn < 1 && first[0] === last[0] && first[1] === last[1]) {
 		// A fan over each open end. The first and last points of a closed profile are the same.
 		const corners = profile.slice(0, -1);
 		const centre = corners
@@ -292,7 +294,10 @@ export function lattice(
 		return vertex;
 	});
 
-	return meshFrom(name, scene, positions, normals, uvs, indices, tangents, openness);
+	// A lattice that says nothing of openness carries none, so that it is drawn by the same
+	// shader as any other part of its material.
+	const given = points.some((each) => each.openness !== undefined);
+	return meshFrom(name, scene, positions, normals, uvs, indices, tangents, given ? openness : undefined);
 }
 
 /** A cross-section of a swept bar: its centre, its two axes, and half its size along each. */

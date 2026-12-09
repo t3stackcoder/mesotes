@@ -194,6 +194,27 @@ export async function showWheel(
 	pause?.addEventListener('change', setPaused);
 	setPaused();
 
+	// A part's shaders are made when it is first asked whether it is ready, and the browser's GPU
+	// process reads them before it does anything else, the drawing of the curtain included. The
+	// scene asks every part at once, which stops the curtain's light for a fifth of a second at a
+	// time. So the parts are asked here, one by one. After each that has new shaders, the page
+	// waits for a frame, which the browser gives it when that process has drawn the curtain again.
+	// The page then writes no faster than the process reads, and the curtain is drawn between one
+	// part's shaders and the next's.
+	// No part has shaders made until the table Babylon reads reflections from is ready, which it
+	// says of itself and gives no sign of. And the shaders made are the ones the parts are drawn
+	// with only once the scene has set up the pass that ambient occlusion reads, as it does before
+	// it asks.
+	while (!scene.environmentBRDFTexture.isReady()) await new Promise((later) => setTimeout(later, 16));
+	scene.prePassRenderer?.update();
+	const made = new Set<unknown>();
+	for (const mesh of scene.meshes) {
+		mesh.isReady(true);
+		const effect = mesh.subMeshes?.[0]?.effect;
+		if (!effect || made.has(effect)) continue;
+		made.add(effect);
+		await new Promise((shown) => effect.executeWhenCompiled(() => requestAnimationFrame(shown)));
+	}
 	await scene.whenReadyAsync();
 	await new Promise<void>((drawn) => {
 		engine.runRenderLoop(() => {

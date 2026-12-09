@@ -12,10 +12,10 @@ A procedural race wheel (carbon rim, track tyre, drilled disc, six-piston calipe
 
 ## State of the code
 
-Three passes are committed on `main`: the first version (`f5aed5d`), a second that made the wheel fit to present (`20482d2`), and a third, for detail, which is the commit after `d9e1cd1`.
+Four passes are committed on `main`: the first version (`f5aed5d`), a second that made the wheel fit to present (`20482d2`), a third, for detail (`4658b6b`), and a fourth, which is the commit after it. The fourth did the three things the owner asked for after the third: finer detail still, a loading screen whose light turns smoothly, and the wheel drawn on the RTX 4060.
 
-- The third pass changed, in `apps/web/src/lib/webgpu`: `effects.ts`, `geometry.ts`, `materials.ts`, `sculpt.ts`, `textures.ts`, `tuner.ts`.
-- In `apps/web/src/routes/wheel` it split `brake.ts`, which now only puts the brake together, into `disc.ts`, `caliper.ts`, `upright.ts` and `line.ts`. It rewrote `parts.ts`, and changed `rim.ts`, `wheel.ts` and a comment in `stage.ts`.
+- The fourth pass changed, in `apps/web/src/lib/webgpu`: `effects.ts`, `geometry.ts`, `textures.ts`.
+- In `apps/web/src/routes/wheel`: `caliper.ts`, `disc.ts`, `line.ts`, `parts.ts`, `rim.ts`, `stage.ts`, `tyre.ts`, `upright.ts`.
 - Changed: this file.
 
 ### What the second pass did
@@ -53,52 +53,104 @@ It was asked for because the small parts still looked like a toy's: the caliper 
 - **The ultra tier** cost more than twice the high tier, and now costs a tenth more. Nearly all of it was the key lamp's shadow, which hardens at contact, read from a map of 4096. That one map is held to 2048 and the shadow looks the same.
 - **The tuner** (`tuner.ts`) starts a level lower for each time the canvas has twice the pixels of an ordinary one. At pixel ratios 1.5 and 2 it used to start too high and step down once or twice in the first seconds. It now starts where it used to end, and holds.
 
+### What the fourth pass did
+
+**Finer detail.** The owner asked that every part go under the knife once more. What was added is what a part carries once it has been made, fitted and checked.
+
+- **Marks** (`stamped` in `parts.ts`). A band of small writing round a part, darker or paler than the metal, as a stamp or a laser leaves it. The caliper's mounting bolts carry their maker and alloy, the banjo bolt its thread, the bearing's screws their grade, each cap over a bore of the caliper its bore and torque, the axle's end its thread and its nut's torque, and the bell what the disc is and how thin it may wear.
+- **Stripes of lacquer** (`witness`). Each fastener that is torqued has a yellow stripe from its head onto what it holds: the caliper's mounting bolts, the banjo bolt, the axle's nut, and the nuts on the upright's joints.
+- **Lock nuts and seats** (`lockNut`, `spotFace`). The axle's nut, the joints' nuts and the pad pins' nuts are flanged lock nuts with twelve points. The paint is faced off the caliper under each cap, pin, nut and fitting, so that each seats on metal.
+- **Tool marks** (`turned` and `milled` in `textures.ts`, `finishFor` in `parts.ts`). A turned part shows the lathe's lines, as close together on a small part as on a large one. The upright shows the passes of a mill, 0.6 mm apart, under its anodising.
+- **The caliper** (`caliper.ts`). Under each cap of the outer half is the mouth of its bore. The inner half's crowns are as cast, and the middle one is faced for the banjo. A bleed screw has a shoulder, six flats and a nipple, and its rubber cap a rolled lip and a tab.
+- **The upright** (`upright.ts`). The maker's plate is riveted to the back of the steering arm: the part's number, its alloy, its serial number, and a square code.
+- **The brake line** (`line.ts`). A sleeve of black plastic is shrunk onto the hose near the union. It says on two sides what the hose is and when it was made.
+- **The disc** (`disc.ts`). The bell is turned, and the washers under its screws are thinner.
+- **The rim** (`rim.ts`). A clip of spring wire locks the centre-lock nut, with its ears in two of the nut's slots. Four steel weights of five grams are stuck inside the barrel on foam tape, each pressed with its weight. The maker's label is stuck there too: the rim's size, its load and pressure, its serial number, and bars.
+- **The tyre** (`tyre.ts`). The light, ragged fringe on the walls of the tread's slots is gone. A wall had one row of vertices at its lip and one at its foot, and faded between them from the light of the tread's face to the dark of the slot. It now has a third row just under the lip, as dark as the foot. A slot's end is a steep wall 1.5 mm long, where it was a ramp of 6 mm that showed as pale facets.
+- **`revolve`** (`geometry.ts`) closes the ends of a part turn only where its profile is closed. A part turn of an open profile is a patch with nothing behind it, which is how a label is laid inside the barrel (`patch` in `rim.ts`).
+- **`lattice`** (`geometry.ts`) gives its mesh no openness unless one of its points has one. The parts are now drawn by 29 shaders, where they were drawn by 33.
+
+**The loading screen's light.** It stopped and started, and the cause is now measured. A script traced Chrome while the wheel loaded: every frame the browser put on the screen, and what each of its threads did between two frames that came late.
+
+- **The animation was never at fault.** The compositor turns the light, off the main thread, and it turned smoothly all through "Building the wheel", when the main thread is held for seconds.
+- **One thread of Chrome's GPU process puts every frame on the screen, the page's own included, and it also does what WebGPU asks.** While it does, nothing is shown. Nearly all the stops were in "Compiling the shaders".
+- **Shaders.** Babylon writes a part's shaders when the part is first asked whether it is ready, and `scene.whenReadyAsync()` asks every part in one go. The GPU process then read them in runs, and showed nothing for 60 to 170 ms at a time. `stage.ts` now asks the parts one at a time, and waits for a frame after each that needed new shaders. The process reads one part's shaders, shows a frame, and reads the next.
+- **Pipelines.** A part's pipelines are compiled when it is first drawn, each on a thread of the GPU process, and Chrome gives that process the processor before it gives it to the page. Drawn all at once, the parts had 24 to 29 pipelines compiling on a machine with 24 threads. The page got no processor, Chrome judged it unresponsive (`ThrottleUnresponsiveClient` in the trace) and stopped asking it for frames, and the light stood still for half a second. `effects.ts` now takes the casters out of the frame when it goes off stage, and lets them back in after each frame, as many as there is room for: no more pipelines compile at once than half the machine's threads. It does so at a change of tier as at the first picture.
+- **Chrome keeps what it compiles.** On a second visit it reads shaders and pipelines from its disk, and the light never stopped for longer than 0.1 seconds, before these changes as after them. What is described here is a first visit, or the first after the shaders change, which is what anyone working on the wheel sees each time.
+- The figures are under "What passed on the last run", and what still stops the light is under "Left to do".
+
+**The RTX 4060.** The wheel has now been drawn on it, in headless Chrome and in a window, both started with `--force_high_performance_gpu`.
+
+- **It is drawn the same.** Ten views at high detail differ from the Radeon's by 0.3 to 2.2 of 255 a channel on average. Two loads on the Radeon differ by 0.1 to 1.8, since each load grains its metals afresh.
+- **The tuner climbs to ultra and holds.** It starts at high detail, as the probe says, and is at ultra at 100% resolution within 12 seconds, where a frame takes the GPU 3.6 to 4.4 ms. The Radeon holds high detail, at 9.3 to 9.7 ms.
+- **The first picture comes about a second later than on the Radeon**: 12.9, 10.9 and 9.7 seconds against 10.5, 10.5 and 9.9, taken in turn while the machine ran slowly. All of that second is before the wheel is built. Chrome takes 2 to 3 seconds to hand the page the 4060, and under one to hand it the Radeon.
+- **The light stops as it does on the Radeon.**
+- **The owner's own Chrome still draws on the Radeon**, and which GPU it uses is theirs to choose. See "Left to do".
+
 ### What passed on the last run
 
 - `pnpm check` and `pnpm build` in `apps/web`, after the final change. No unused import or local, by `tsc --noUnusedLocals`.
-- `pnpm test:e2e`, the whole suite against the Docker stack rebuilt from the working tree, before a last change to one comment: 76 passed and 1 failed. The failure is not the wheel's, and is in the last commit too (see below). No automated test draws the wheel.
-- By eye, in headless Chrome on an integrated AMD Radeon 890M, at 1440×900:
-  - At all four tiers: the opening view, the closest a visitor gets from behind, and the caliper from in front.
-  - At high detail, closer than a visitor gets: the caliper from both sides, its lug, the banjo, the line, the union, the hub, the valve, the bell, a joint of the upright, and the ends of the spokes from three sides.
-- GPU time a frame by tier, at pixel ratio 1 in the opening view: low 1.6 ms, medium 3.1 ms, high 8.3 to 9.4 ms, ultra 9.2 to 10.4 ms.
-- The cost of this pass, at high detail, each view timed in the last commit and then in this pass: the opening view 8.9 against 9.3 ms, straight behind 11.4 against 11.8 ms, the closest view from behind 10.7 against 11.8 ms, the closest from in front 9.2 against 10.4 ms.
-- The production build, at pixel ratio 1: the first picture after about 8 seconds, where it was 6, and high detail at 100% resolution from that picture on, with no change of level in 40 seconds. At pixel ratio 2: medium detail at 100% from the first picture, with no change in 30 seconds.
-- The dev server, for 24 seconds from the first picture: high at 100% at pixel ratio 1, high at 80% at 1.5, and medium at 100% at 2, each with no change of level.
-- The back lamp adds nothing to the far shoulder of the tread in the opening view: its brightness is 48.3 of 255 with the lamp and 48.2 without. The first handoff said it lifted it.
+- `pnpm test:e2e`, the whole suite against the Docker stack rebuilt from the final working tree: 76 passed and 1 failed. The failure is not the wheel's, and is in the last commit too (see below). No automated test draws the wheel.
+- By eye, in headless Chrome at 1440×900:
+  - On the Radeon at high detail: ten views round the wheel, and, closer than a visitor gets, each mark and stripe, the plate, the hose's label, the weights, the rim's label, the clip and the tread's slots.
+  - On the Radeon at low and at medium detail: the opening view, and the closest views from behind and from in front.
+  - On the 4060 at high and at ultra detail: the same ten views.
+- A change of tier with the casters let in a few at a time: started at ultra on a canvas of twice the pixels each way, the tuner stepped down to high and then to medium, and the wheel was whole after each, shadows included.
+- **Every time in this file depends on what else the machine was doing.** In this pass the same load took 4 seconds, 8, and 10, at different hours: the laptop had restarted, and ran at half its speed for a while. Only figures taken in turn, one after the other, are compared here.
+- **The cost of this pass in time**, to the first picture on the dev server, taken in turn: 4.1, 4.1 and 4.0 seconds, against 3.5, 3.6 and 3.4 at the last commit. Building the new parts is 0.2 of the 0.6 seconds. Their shaders and pipelines are most of the rest, and the two changes to loading are 0.1 to 0.2 (4.2, 4.2 and 4.1 with them, against 4.2, 4.0 and 3.9 without).
+- **The cost in frame time**, at high detail in the opening view: the GPU takes 9.4 ms a frame, where it took 8.8.
+- **The light, on a first visit**, in a window on the laptop's own display, which shows 60 frames a second. Two loads with the changes to loading and two without, taken in turn:
+  - Frames that came two or more late: 6 and 6, against 14 and 13.
+  - Time the light stood still in all: 0.44 and 0.41 seconds, against 1.03 and 0.95.
+  - The longest stop: 0.17 and 0.17 seconds, against 0.30 and 0.27.
+  - Pipelines compiling at once: 12 or 13 at most, against 27 to 29.
+  - Headless Chrome gave the same figures within a tenth.
+- **The light, on a second visit**, in the same Chrome profile: 3 late frames, the longest 0.09 seconds, with the changes and without.
+- **The light, with the machine at half speed**, in headless Chrome, one load at a time and not in turn, so these say less:
+  - Without the changes, two loads: 12 stops of over a tenth of a second in each, 2.3 and 2.4 seconds in all, the longest 0.44 and 0.58. In one, Chrome judged the page unresponsive for 0.26 seconds.
+  - With them as they are committed, one load: 9 such stops, 1.9 seconds in all, the longest 0.76, which was the first frame's pipelines. The page was not judged unresponsive.
+  - With an earlier cut of them, which waited a set time after each shader where this one waits for a frame, two loads: 3 and 6 such stops, 0.6 and 1.3 seconds in all, the longest 0.27 and 0.59.
+  - At that speed one part's shaders take the GPU process 45 ms to read, so for over a second the light turns at about 20 frames a second.
+- On the 4060, one load, with that earlier cut: 2 stops of over a tenth of a second, 0.17 and 0.25 seconds.
 
 ## Left to do
 
-### Asked for next
+### What still stops the light
 
-The owner asked for these three after the third pass, and then asked that they be left for whoever comes next. Nothing in the code was changed for them. They also asked that the work be committed and pushed when it is done.
+On a first visit it still stops, for these. A second visit has the first, at 0.09 seconds, and two of the third.
 
-1. **Draw the wheel on the RTX 4060.** The owner's laptop has an NVIDIA GeForce RTX 4060 as well as the Radeon 890M, and their Chrome (158) draws the wheel on the Radeon: the line under the wheel says `amd rdna-3`. Every figure in this file was measured on the Radeon for the same reason. What was found before the work was stopped:
-   - The code already asks for the fastest GPU (`ADAPTER` in `hardware.ts`, which the probe and the engine both use). Chrome on Windows ignores the ask and says so in the console: "The powerPreference option is currently ignored when calling requestAdapter() on Windows. See https://crbug.com/369219127". Asked for a fast GPU, for a frugal one or for neither, it hands the page the Radeon.
-   - Headless Chrome started with `--force_high_performance_gpu` hands the page `nvidia lovelace` for all three. Started with `--use-webgpu-power-preference=force-high-performance`, it hands back no adapter at all.
-   - Windows holds no GPU preference for `chrome.exe` on this machine. Giving it one (Settings, System, Display, Graphics) was not tried, and neither was Chrome's own flags page.
-   - As far as the last agent knows, WebGPU gives a page no other way to choose a GPU, so this may not be the code's to fix. That was not confirmed.
-   - The wheel has never been drawn on the 4060. Where the tuner settles there, and whether anything is drawn differently, is not known.
-2. **The loading screen's spinner is choppy, and "needs to be buttery smooth".** It is the light that goes round the tyre in `+page.svelte`: an SVG turned by a CSS animation of `transform`, chosen because the browser can carry that on while the page is held still, as building the wheel holds it for about a second at a time. Why it is choppy all the same was not measured. Two guesses of the last agent's, neither tested: the animation is not in fact carried on off the main thread, or the GPU's own process, which draws the page as well as the wheel, is held up by the wheel's textures and shaders.
-3. **Another pass for "super fine details that may have been missed".** The owner's eye is sharp. Their complaints so far have been small parts that look like a toy's, and parts that read as one piece with what they stand on. Known and not done: the fringe on the tread's slots (below). Thought of in the third pass and not built: markings on the heads of the bolts, a label on the brake hose, and more to see on the upright, which is dark and plain.
+1. **0.1 to 0.2 seconds as the page appears.** Chrome paints the page for the first time, and then makes WebGPU's device, which is one command on the thread that shows frames. Neither is the wheel's.
+2. **0.17 seconds at the first frame, and 0.5 to 0.76 with the machine at half speed.** This is the longest stop left. Babylon makes the pipelines of its post-processes (ambient occlusion, bloom and tone mapping: nine pipelines) in the frame that first needs them, on that thread. It says so where it documents `asynchronousPipelineCreation`: "Other draws (the bounding boxes of occlusion queries, post-processes, sprites, particles...) still create their pipelines synchronously". Its `engine.createRenderPipelineAsync` makes a pipeline ahead of time for a mesh, and nothing public does it for a post-process. Two ways on, neither tried: ask Babylon for it, or draw each post-process once before the first frame, a frame apart, into a target of the same format.
+3. **About 0.05 seconds, three or four times**: as the engine starts, when the studio's environment is drawn, and at the first frames off stage and on.
+4. **The shaders themselves.** One part's shaders take the GPU process 10 to 45 ms to read, by the machine's speed, and there are 29 parts' worth. It shows a frame between each two. On a fast machine that cannot be seen. On a slow one the light turns at 20 frames a second for a second.
+
+### Which GPU Chrome draws on
+
+The owner's Chrome draws the wheel on the Radeon, and the page cannot change that: Chrome on Windows ignores `powerPreference` (https://crbug.com/369219127), as the last handoff found. There are two ways to give it the 4060, and both are the owner's to take, since both change their browser for every site.
+
+- Start Chrome with `--force_high_performance_gpu`. Tried, in a window: the line under the wheel says `nvidia lovelace`. A Chrome that is already running ignores the flag, so every one of its windows must be closed first.
+- Give `chrome.exe` a preference in Windows: Settings, System, Display, Graphics, and "High performance". Not tried. Windows holds no preference for it now.
 
 ### What can be seen
 
-1. **The wheel takes about 8 seconds to its first picture**, 2 more than before this pass. The caliper's casting is the costliest step: 0.8 seconds at high detail, cut at 0.6 of the tier's cell so that its crowns are round. The new parts and their textures are the rest.
-2. **Close in, the walls of the tread's slots show a light, ragged fringe.** It was seen in this pass and not looked into.
-3. **A machine with a fast GPU and a fine display now starts a level or two low** and climbs in its first seconds. Its parts are still built at the probe's tier, so nothing is lost once it has climbed. The probe cannot tell such a machine from an integrated GPU, and a start that is too low is drawn smoothly while one that is too high is not.
+1. **The first picture takes 0.6 seconds longer than before this pass**: about 4 seconds at the machine's best, and 8 to 10 at its worst. The caliper's casting is still the costliest step.
+2. **Very close, the twelve points of a lock nut show lines in the shape of a star round its chamfer.** A visitor comes no nearer than shows it.
+3. **A machine with a fast GPU starts a level low** and climbs in its first seconds: the 4060 starts at high detail and is at ultra within 12 seconds. Its parts are still built at the probe's tier, so nothing is lost once it has climbed. A start that is too low is drawn smoothly while one that is too high is not.
+4. Thought of in this pass and not built: a wheel-speed sensor and its lead, the dots of paint a tyre fitter leaves on a sidewall, and a finer casting for the caliper, whose crowns show their facets from closer than a visitor gets.
 
 ### Found, and not the wheel's
 
-- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,801 bytes of script against a budget of 46,080. The last commit sends 46,793, so it failed before this pass. This pass adds 8 bytes, to the list of the app's routes.
+- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,794 bytes of script against a budget of 46,080. The last commit sent 46,801, so it failed before this pass.
 - `README.md` says of the helpers that "No page of the site uses it yet", three paragraphs above its account of the wheel.
 
 ### Not checked
 
-- No GPU other than the Radeon 890M, and no browser other than Chrome.
-- The tuner's start on a canvas of many pixels was measured on this one GPU. The size it calls ordinary (`ORDINARY` in `tuner.ts`) was set from those measurements.
-- `sculpt.ts` and `geometry.ts` have no automated test. Their changes were looked at on the wheel, at all four tiers.
-- axe was not run again. Nothing on the page outside the canvas changed.
-- The times above were taken with the owner's own dev server and browser open on the same machine. Each pair that is compared was taken one after the other, so the comparison holds better than the figures do.
+- No browser other than Chrome.
+- The light was measured, not watched. The traces count the frames Chrome put on the screen, in headless Chrome and in a window. Nobody has yet looked at it with these changes.
+- Nothing was traced with a slow machine and the old and the new loading taken in turn. The half-speed figures above were taken as the machine happened to slow down.
+- The 4060's figures are from one or three loads each.
+- `geometry.ts` has no automated test. Its changes were looked at on the wheel.
+- axe was not run on the page with the wheel on it. Nothing on the page outside the canvas changed.
 
 ## What will catch you out
 
@@ -117,7 +169,16 @@ The owner asked for these three after the third pass, and then asked that they b
 - **A sculpted feature smaller than about one cell comes out ragged**, and so does a land narrower than a cell between two edges. Cell sizes are in `quality.ts`. The upright's chamfers are 4.5 mm for that reason. The caliper and the line's fittings are cut at a fraction of the tier's cell, so theirs can be smaller.
 - **A fillet from `join` swells every face within its reach**, flat ones too. A machined part is better made as levels: outlines filleted in plan, each cut to its height with `chamfer`, and the levels joined sharply with `Math.min`, as the upright is.
 - **Building the wheel holds the main thread for about a second at a time.** On the loading screen only what the compositor can move alone (a CSS rotation, a transition of `transform`) keeps moving, and each step waits for a paint before it starts.
+- **One thread of Chrome's GPU process shows every frame of the page and does everything WebGPU asks.** What the wheel asks of it in one go is a stop in all that is on the screen, however the page is animated. A shader costs it 5 to 20 ms to read. A pipeline that Babylon makes in the frame that needs it costs it 20 to 60 ms.
+- **A part asked whether it is ready before the scene has set up its pre-pass is given shaders it is never drawn with.** `stage.ts` calls `scene.prePassRenderer.update()` first, as the scene does. Without it every shader was made twice.
+- **Babylon makes no shaders until its table of reflections is ready** (`scene.environmentBRDFTexture`), and the table's load event fires before it is. `stage.ts` asks it until it says so.
+- **The casters are out of the frame while effects are staged** (`effects.ts`), and come back as their pipelines compile. A caster that is disabled when the effects are made is left as it is.
+- **Chrome keeps the shaders and pipelines it has compiled, by profile.** A browser a script starts has a new profile, so it sees a first visit every time. Playwright's `launchPersistentContext` sees a second.
+- **Headless Chrome shows 240 frames a second on this laptop, and a window shows 60.** A stop is counted from the frames the GPU process swaps (`SwapBuffers` in a trace), not from `requestAnimationFrame`.
+- **Playwright's `innerText()` waits 30 seconds for an element that has gone.** A script that read the loading screen's step that way made two loads in five look as if they had stalled for 40 seconds.
+- **A mark is turned with its stripe.** `stamped` breaks its writing at angle 0, and the stripe of lacquer that crosses a head is laid in that break.
+- **What lies on a surface stands 0.04 mm proud of it** (`PROUD` in `parts.ts`): marks, labels, tape.
 - **A gsap tween killed while it is paused runs again when it is unpaused.** `stage.ts` forgets the camera's tween when it kills it.
 - **The site's Tailwind theme has no `white` or `black`.** The loading screen's colours are its own, in the page's style block.
-- **Playwright's own Chromium has no GPU.** To see the wheel from a script, launch system Chrome (`channel: 'chrome'`), headless. It draws on the Radeon. Started with `--force_high_performance_gpu` it was handed the 4060, but the wheel was not drawn that way. Two such browsers drawing at once share the GPU, and each one's tuner then measures the other. A visitor comes no nearer than 0.45 m from the wheel's centre, and cannot move the camera's target, so a closer look at a part means setting `camera.lowerRadiusLimit` and `camera.target` from the script. Dragging turns the camera about 0.01 radians a pixel: from the opening view, 246 pixels to the right is straight behind and 68 to the left is straight in front.
+- **Playwright's own Chromium has no GPU.** To see the wheel from a script, launch system Chrome (`channel: 'chrome'`), headless. It draws on the Radeon, and on the 4060 when it is started with `--force_high_performance_gpu`. Two such browsers drawing at once share the GPU, and each one's tuner then measures the other. A visitor comes no nearer than 0.45 m from the wheel's centre, and cannot move the camera's target, so a closer look at a part means setting `camera.lowerRadiusLimit` and `camera.target` from the script. Dragging turns the camera about 0.01 radians a pixel: from the opening view, 246 pixels to the right is straight behind and 68 to the left is straight in front.
 - `CLAUDE.md` at the root of the repository sets the rules for all work here.

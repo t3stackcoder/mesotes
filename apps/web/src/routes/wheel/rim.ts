@@ -1,11 +1,33 @@
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
 import { arc, revolve, sweep, type ProfilePoint, type Station } from '#lib/webgpu/geometry.ts';
-import { createSheet, letter, texelsOf } from '#lib/webgpu/lettering.ts';
+import { createSheet, heightsOf, letter, texelsOf } from '#lib/webgpu/lettering.ts';
 import { carbonFibre, material } from '#lib/webgpu/materials.ts';
-import { carbonWeave, dataTexture } from '#lib/webgpu/textures.ts';
-import { around, circle, fastener, letteredBand, LETTERS, nut, thread, TURN, washer, type Build } from './parts.ts';
+import { carbonWeave, dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import {
+	around,
+	circle,
+	copies,
+	fastener,
+	finishFor,
+	lengthOf,
+	letteredBand,
+	LETTERS,
+	lockNut,
+	lockNutStroke,
+	nut,
+	PROUD,
+	socket,
+	stamped,
+	thread,
+	tube,
+	TURN,
+	washer,
+	witness,
+	type Build
+} from './parts.ts';
 
 /*
  * The rim: a carbon fibre barrel and five pairs of spokes under a satin lacquer, on an aluminium
@@ -48,14 +70,12 @@ export function createRim(build: Build) {
 		[SEAT, 0.085],
 		...flange.map(([radius, along]): ProfilePoint => [radius, -along]).reverse()
 	];
-	const inside: ProfilePoint[] = [outside[outside.length - 1], [0.23, 0.03], [0.23, -0.06], flange[0]];
+	/** The bore of the barrel, between the flanges. */
+	const BORE = 0.23;
+	const inside: ProfilePoint[] = [outside[outside.length - 1], [BORE, 0.03], [BORE, -0.06], flange[0]];
 	/** A turned part's carbon, with the weave at its own size along the part's profile. */
-	const turnedCarbon = (name: string, profile: ProfilePoint[]) => {
-		const length = profile
-			.slice(1)
-			.reduce((sum, [radius, along], index) => sum + Math.hypot(radius - profile[index][0], along - profile[index][1]), 0);
-		return carbonFibre(scene, name, weave, [(0.235 * TURN) / WEAVE, length / WEAVE], SATIN);
-	};
+	const turnedCarbon = (name: string, profile: ProfilePoint[]) =>
+		carbonFibre(scene, name, weave, [(0.235 * TURN) / WEAVE, lengthOf(profile) / WEAVE], SATIN);
 	const barrel = revolve('barrel', scene, outside, { segments });
 	barrel.material = turnedCarbon('barrel carbon', outside);
 	// The bore is shut in by the wheel itself: the spokes, the disc and the upright stand between
@@ -100,47 +120,77 @@ export function createRim(build: Build) {
 	};
 
 	// The hub the spokes grow from.
-	const hub = revolve(
-		'hub',
-		scene,
-		[
-			[0.03, -0.05],
-			[0.056, -0.05],
-			...arc([0.056, -0.04], 0.01, -Math.PI / 2, 0, 5),
-			[0.066, -0.012],
-			[0.084, -0.002],
-			[0.084, 0.008],
-			[0.03, 0.008],
-			[0.03, -0.05]
-		],
-		{ segments }
-	);
-	hub.material = finish.anodised;
+	const hubProfile: ProfilePoint[] = [
+		[0.03, -0.05],
+		[0.056, -0.05],
+		...arc([0.056, -0.04], 0.01, -Math.PI / 2, 0, 5),
+		[0.066, -0.012],
+		[0.084, -0.002],
+		[0.084, 0.008],
+		[0.03, 0.008],
+		[0.03, -0.05]
+	];
+	const hub = revolve('hub', scene, hubProfile, { segments });
+	hub.material = finishFor(build, 'anodised', lengthOf(hubProfile));
+
 	// The axle, which closes the bore through the hub and the nut. Behind the upright it steps
-	// down to a threaded end, drilled at the centre it was turned on, with a nut on it, on a washer.
-	const [SHOULDER, AXLE_WASHER, AXLE_NUT] = [0.093, 0.002, 0.011];
-	const axle = revolve(
-		'axle',
-		scene,
-		[
-			[0.03, -0.06],
-			[0.03, SHOULDER],
-			[0.022, SHOULDER],
-			...thread(0.022, SHOULDER, 0.1095, 0.002),
-			[0.0195, 0.111],
-			[0.008, 0.111],
-			[0.004, 0.107],
-			[0, 0.107]
-		],
-		{ segments }
-	);
-	axle.material = finish.stainless;
-	const axleWasher = washer('axle washer', scene, 0.037, AXLE_WASHER);
+	// down to a threaded end. It is hollow, and a plug is screwed into its end, below the face.
+	const [SHOULDER, END, THREAD] = [0.093, 0.111, 0.022];
+	const [HOLLOW, RECESS] = [0.0125, 0.005];
+	const axleProfile: ProfilePoint[] = [
+		[0.03, -0.06],
+		[0.03, SHOULDER],
+		[THREAD, SHOULDER],
+		...thread(THREAD, SHOULDER, END - 0.0015, 0.002),
+		[THREAD - 0.0015, END],
+		[HOLLOW + 0.001, END],
+		[HOLLOW, END - 0.001],
+		[HOLLOW, END - RECESS]
+	];
+	const axle = revolve('axle', scene, axleProfile, { segments });
+	axle.material = finishFor(build, 'stainless', lengthOf(axleProfile));
+	const axlePlug = fastener('axle plug', scene, [circle(HOLLOW, 0), ...socket(0.005, 0, 0.006)]);
+	axlePlug.position.z = END - RECESS;
+	axlePlug.material = finish.black;
+	// Its thread and the torque for its nut are etched around its end.
+	const axleMark = stamped(build, 'axle mark', 'stainless', 'M44 x 2.0   ·   480 Nm', [THREAD - 0.0024, HOLLOW + 0.0018], END, {
+		height: 0.0022
+	});
+
+	// On the thread, a lock nut on a hardened washer, and across them all a stripe of lacquer:
+	// from the axle's end, over the nut and the washer, onto the upright. Its heights are from the
+	// shoulder the washer lies on.
+	const [AXLE_WASHER, WASHER_OUT] = [0.002, 0.0395];
+	const AXLE_NUT = { flat: 0.0275, height: 0.0125, bore: THREAD, flange: 0.0375 };
+	const axleWasher = washer('axle washer', scene, WASHER_OUT, AXLE_WASHER);
 	axleWasher.position.z = SHOULDER;
 	axleWasher.material = finish.stainless;
-	const axleNut = nut('axle nut', scene, 0.031, AXLE_NUT, 0.022);
+	const axleNut = lockNut('axle nut', scene, AXLE_NUT);
 	axleNut.position.z = SHOULDER + AXLE_WASHER;
 	axleNut.material = finish.plated;
+	const axleStripe = witness(
+		'axle nut stripe',
+		scene,
+		[
+			[0.0162, END - SHOULDER],
+			[THREAD - 0.0015, END - SHOULDER],
+			[THREAD + 0.0002, END - SHOULDER - 0.0015],
+			[THREAD + 0.0002, AXLE_WASHER + AXLE_NUT.height],
+			...lockNutStroke(AXLE_NUT).map(([out, along]): ProfilePoint => [out, along + AXLE_WASHER]),
+			[WASHER_OUT - 0.0006, AXLE_WASHER],
+			[WASHER_OUT, AXLE_WASHER - 0.0006],
+			[WASHER_OUT, 0],
+			[WASHER_OUT + 0.002, 0]
+		],
+		0.0034
+	);
+	axleStripe.position.z = SHOULDER;
+	axleStripe.material = finish.marker;
+	// A point of the nut is at angle 0, and the stripe runs down between two. It crosses the
+	// writing on the axle's end where that breaks, at angle 0.
+	const STRIPE_TURN = -0.9;
+	axleMark.rotation.z = axleStripe.rotation.z = STRIPE_TURN;
+	axleNut.rotation.z = STRIPE_TURN + TURN / 24;
 
 	// The single nut that holds the wheel on, in titanium. It is built standing on the hub, and
 	// then turned to face out of the wheel. Around its side twelve flutes are milled for the
@@ -235,6 +285,36 @@ export function createRim(build: Build) {
 		brushed: 0.5
 	});
 
+	// The clip that locks the nut: a ring of spring wire sprung into the bore, with an ear at
+	// each end that lies in a slot and goes into the slot's end. It is given where it lies, from
+	// one ear round to the other, as how far from the axle, the angle about it, and how far below
+	// the nut's face.
+	const [WIRE, RING, EAR] = [0.0011, 0.0163, TURN / FLUTES];
+	const [LAID, SPRUNG] = [SLOT_DEPTH - WIRE, 0.0046];
+	const clipped: number[][] = [
+		[0.0328, EAR, LAID],
+		[0.027, EAR, LAID],
+		[0.021, EAR, LAID],
+		[0.0182, EAR + 0.07, LAID + 0.0012],
+		...Array.from({ length: 23 }, (_, step) => [RING, EAR + 0.26 + (step / 22) * (TURN - 2 * EAR - 0.52), SPRUNG]),
+		[0.0182, -EAR - 0.07, LAID + 0.0012],
+		[0.021, -EAR, LAID],
+		[0.027, -EAR, LAID],
+		[0.0328, -EAR, LAID]
+	];
+	const clip = tube(
+		'centre lock clip',
+		scene,
+		Curve3.CreateCatmullRomSpline(
+			clipped.map(([out, angle, below]) => new Vector3(out * Math.cos(angle), out * Math.sin(angle), FACE + below)),
+			4
+		).getPoints(),
+		WIRE
+	);
+	// Its ears are in the two lowest slots.
+	clip.rotation.z = -Math.PI / 2;
+	clip.material = finish.stainless;
+
 	// The cap in the nut's bore, with the maker's mark: a ring about a dot. Its picture runs from
 	// the middle of the cap to its edge.
 	const CAP = 0.0146;
@@ -317,6 +397,116 @@ export function createRim(build: Build) {
 		part.rotation.z = Math.PI / 2 + TURN / 10;
 	}
 
+	/**
+	 * A patch that lies on a face turned about the axle and looking in at it: `radius` from the
+	 * axle, from `back` to `front` along it, and `length` around it from the angle `from`. With it,
+	 * a sheet that covers it once, and the scale that lays a texture made from the sheet over it.
+	 */
+	const patch = (name: string, radius: number, [back, front]: number[], length: number, from: number, texels: number) => {
+		const turn = length / (TURN * radius);
+		const mesh = revolve(
+			name,
+			scene,
+			[
+				[radius, back],
+				[radius, front]
+			],
+			{ segments, turn, from }
+		);
+		const sheet = createSheet(texels, Math.round((texels * (back - front)) / length), () => length, back - front);
+		return { mesh, sheet, uScale: 1 / turn };
+	};
+
+	// Weights are stuck to the bore to balance the wheel with its tyre on: a strip of steel ones
+	// on foam tape, five grams each, bent to the bore between two pairs of spokes. Each says what
+	// it weighs.
+	const [TAPE, WEIGHT, WEIGHT_LENGTH, WEIGHT_GAP, WEIGHTS] = [0.0008, 0.0036, 0.019, 0.0007, 4];
+	const [WEIGHT_BACK, WEIGHT_FRONT, WEIGHT_EDGE] = [-0.041, -0.055, 0.0006];
+	const crown = BORE - TAPE - WEIGHT;
+	const weight = revolve(
+		'balance weight',
+		scene,
+		[
+			[BORE - TAPE, WEIGHT_FRONT],
+			[BORE - TAPE, WEIGHT_BACK],
+			[crown + WEIGHT_EDGE, WEIGHT_BACK],
+			[crown, WEIGHT_BACK - WEIGHT_EDGE],
+			[crown, WEIGHT_FRONT + WEIGHT_EDGE],
+			[crown + WEIGHT_EDGE, WEIGHT_FRONT],
+			[BORE - TAPE, WEIGHT_FRONT]
+		],
+		{ segments, turn: WEIGHT_LENGTH / (TURN * BORE) }
+	);
+	weight.material = finish.plated;
+	const weighed = patch(
+		'balance weight mark',
+		crown - PROUD,
+		[WEIGHT_BACK - WEIGHT_EDGE, WEIGHT_FRONT + WEIGHT_EDGE],
+		(WEIGHT_LENGTH * crown) / BORE,
+		0,
+		quality.textureSize / 8
+	);
+	weighed.sheet.context.fillStyle = 'rgb(255 255 255)';
+	letter(weighed.sheet, '5g', { at: [0.5, 0.5], height: 0.0052, family: LETTERS, weight: 800 });
+	const pressed = dataTexture(
+		scene,
+		normalsFromHeights(heightsOf(weighed.sheet), weighed.sheet.width, weighed.sheet.height, -3),
+		weighed.sheet.width,
+		weighed.sheet.height
+	);
+	pressed.uScale = weighed.uScale;
+	const marked5g = finish.plated.clone('balance weight mark');
+	marked5g.bumpTexture = pressed;
+	weighed.mesh.material = marked5g;
+	const weightPitch = (WEIGHT_LENGTH + WEIGHT_GAP) / BORE;
+	const weightsFrom = -Math.PI / 2 - (WEIGHTS * weightPitch) / 2;
+	const weights = [weight, weighed.mesh].flatMap((part) =>
+		copies(
+			part,
+			Array.from({ length: WEIGHTS }, (_, index) => weightsFrom + index * weightPitch),
+			(copy, angle) => (copy.rotation.z = angle)
+		)
+	);
+	const tape = revolve(
+		'balance weight tape',
+		scene,
+		[
+			[BORE, WEIGHT_FRONT],
+			[BORE, WEIGHT_BACK],
+			[BORE - TAPE, WEIGHT_BACK],
+			[BORE - TAPE, WEIGHT_FRONT],
+			[BORE, WEIGHT_FRONT]
+		],
+		{ segments, turn: (WEIGHTS * weightPitch - WEIGHT_GAP / BORE) / TURN, from: weightsFrom }
+	);
+	tape.material = finish.rubber;
+
+	// The maker's label, stuck in the bore between the next two pairs of spokes: what the rim is,
+	// what it may carry, and its number, which is also in the bars beside it.
+	const LABEL = [0.058, 0.026];
+	const labelled = patch('rim label', BORE - PROUD, [-0.022, -0.022 - LABEL[1]], LABEL[0], -Math.PI / 2 + TURN / 5 - LABEL[0] / BORE / 2, quality.textureSize / 2);
+	const { context: label, width: labelWidth, height: labelHeight } = labelled.sheet;
+	label.fillStyle = 'rgb(20 20 22)';
+	label.fillRect(0, 0, labelWidth, labelHeight);
+	label.fillStyle = 'rgb(222 222 216)';
+	const say = (text: string, u: number, v: number, capital: number, weight: number) =>
+		letter(labelled.sheet, text, { at: [u, v], height: capital, family: LETTERS, weight, spacing: 0.12 });
+	say('MESOTES  CF-R20', 0.4, 0.2, 0.0034, 900);
+	say('20 x 9.5J   ET 45   CENTRE LOCK', 0.4, 0.44, 0.0019, 600);
+	say('MAX LOAD 775 kg   MAX 350 kPa', 0.4, 0.63, 0.0019, 600);
+	say('S/N  CF20-0302-0147   24/26', 0.4, 0.82, 0.0019, 600);
+	// The bars: each as wide as the number says, and a clear one after it.
+	const BARS = '31121322112313211231221312113';
+	let bar = 0.815 * labelWidth;
+	for (const wide of BARS) {
+		const across = (Number(wide) * 0.0006 * labelWidth) / LABEL[0];
+		label.fillRect(bar, 0.12 * labelHeight, across, 0.76 * labelHeight);
+		bar += across + (0.0006 * labelWidth) / LABEL[0];
+	}
+	const printed = dataTexture(scene, texelsOf(labelled.sheet), labelWidth, labelHeight, true);
+	printed.uScale = labelled.uScale;
+	labelled.mesh.material = material(scene, 'rim label', { colour: [1, 1, 1], picture: printed, metallic: 0, roughness: 0.5 });
+
 	const parts: AbstractMesh[] = [
 		barrel,
 		bore,
@@ -324,12 +514,19 @@ export function createRim(build: Build) {
 		...around(spoke(-1), 5, Math.PI / 2),
 		hub,
 		axle,
+		axlePlug,
+		axleMark,
 		axleWasher,
 		axleNut,
+		axleStripe,
 		...nutParts,
 		engraved.band,
+		clip,
 		cap,
-		...valve
+		...valve,
+		...weights,
+		tape,
+		labelled.mesh
 	];
 	return parts;
 }
