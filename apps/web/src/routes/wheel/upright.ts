@@ -1,15 +1,25 @@
-import { arc, meshFrom, revolve } from '#lib/webgpu/geometry.ts';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
+import { arc, drilled, lattice, meshFrom, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
 import { createSheet, letter, texelsOf } from '#lib/webgpu/lettering.ts';
 import { material } from '#lib/webgpu/materials.ts';
 import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
 import { dataTexture, milled } from '#lib/webgpu/textures.ts';
+import { BEARING, SEAL, SEAL_BACK } from './axle.ts';
 import { EAR_BACK, LUG_ALONG, LUG_BACK, LUG_OUT, PLACE } from './caliper.ts';
 import {
+	along,
 	capScrew,
 	copies,
+	finishFor,
 	flangeNut,
 	flangeNutStroke,
+	GRAIN,
+	lengthOf,
 	LETTERS,
+	piece,
+	PROUD,
+	spotFace,
+	squareCode,
 	stamped,
 	threadedEnd,
 	TURN,
@@ -39,15 +49,32 @@ const STEP = 0.0045;
 /** The two joints of the suspension, which have an eye each, and how far from the axle they are. */
 const JOINTS = [UPPER, LOWER];
 const JOINT_OUT = Math.hypot(UPPER[0], UPPER[1]);
-/** The housing of the wheel's bearing, and the bore in its back that the axle's nut is sunk in: how far each reaches from the axle. */
-const [BEARING, NUT_BORE] = [0.062, 0.042];
 /**
- * The ring that holds the bearing in, on the back of the housing: how thick it is, and how far from
- * the axle its six screws are. The first of them is a twelfth of a turn up from level, behind the axle.
+ * The housing of the wheel's bearings, and the bore that the axle's nut is sunk in, inside the
+ * ring that holds the bearings in: how far each reaches from the axle.
  */
-export const [RETAINER, SCREWS] = [0.003, (NUT_BORE + BEARING) / 2];
-/** The back of the housing, which the ring lies on. */
+const [HOUSING, NUT_BORE] = [0.062, 0.042];
+/**
+ * That ring, on the back of the housing: how thick it is, and how far from the axle its six
+ * screws are. The first of them is a twelfth of a turn up from level, behind the axle.
+ */
+export const [RETAINER, SCREWS] = [0.003, (NUT_BORE + HOUSING) / 2];
+/** The front of the housing, behind the axle's flange, and its back, which the ring lies on. */
+const HOUSING_FRONT = 0.024;
 export const HOUSING_BACK = EAR_BACK;
+/** The hole in the solid for the bearings and the seal is this much bigger all round than the bore, whose own skin lies inside it. */
+const LINED = 0.0005;
+/**
+ * The housing's back is sunk in the solid for the ring's screws, under the face they go in at:
+ * how far past the middle of a screw the sinking's floor reaches, and how deep it is.
+ */
+const [WELL, WELL_DEPTH] = [0.0034, 0.009];
+/**
+ * The hole through each ear, for the caliper's bolt, and the wider one that is cut in the solid
+ * where it is, which is too coarse to keep the hole itself. The hole is in the faces laid on the
+ * ear (see createUpright).
+ */
+const [EAR_HOLE, EAR_WELL] = [0.0065, 0.0078];
 /** Where the backs of the arms to the suspension lie along the axle, and the backs of their eyes. */
 const [ARM_BACK, EYE_BACK] = [0.098, 0.105];
 /** An eye's radius. */
@@ -55,7 +82,7 @@ const EYE = 0.021;
 /** The arm to the steering: half its width at the housing and at its end, and where its back lies. */
 const [STEERING_ROOT, STEERING_END, STEERING_BACK] = [0.024, 0.016, 0.094];
 /** The pocket milled in the back of each of those arms: where it begins and ends, from the axle. */
-const POCKET = [BEARING + 0.017, JOINT_OUT - 0.031];
+const POCKET = [HOUSING + 0.017, JOINT_OUT - 0.031];
 
 /**
  * How far a point is outside the outline of one of the upright's arms, seen along the axle. The
@@ -76,7 +103,7 @@ const armOutline = (x: number, y: number, end: number[], from: number, to: numbe
  */
 const upright: Solid = (x, y, z) => {
 	const radius = fromAxis(x, y);
-	const housing = radius - BEARING;
+	const housing = radius - HOUSING;
 	// A part of it, by its outline and where its two faces lie along the axle. The faces are
 	// flat, and a chamfer runs along their edges.
 	const milled = (outline: number, near: number, far: number) =>
@@ -86,7 +113,7 @@ const upright: Solid = (x, y, z) => {
 	const arm = (outline: number, near: number, far: number) =>
 		milled(join(housing, outline, 0.008), near, far);
 
-	let solid = milled(housing, 0.018, EAR_BACK);
+	let solid = milled(housing, HOUSING_FRONT, EAR_BACK);
 	let pockets = Infinity;
 	for (const end of JOINTS) {
 		const outline = armOutline(x, y, end, 0.034, 0.02);
@@ -107,8 +134,23 @@ const upright: Solid = (x, y, z) => {
 	for (const ear of EARS) plate = join(plate, armOutline(x, y, ear, 0.024, 0.017), 0.01);
 	solid = Math.min(solid, Math.max(chamfer(plate, z - EAR_BACK, STEP), LUG_BACK - z));
 	solid = cut(solid, pockets, 0);
-	// The housing is bored out at the back, around the end of the axle and its nut.
-	return chamfer(solid, Math.min(NUT_BORE - radius, z - 0.093), STEP);
+	// The housing is bored from the back for the bearings, as far as a shoulder that the front
+	// one is pressed up to, and on through its front wall for the seal. What a boring bar leaves is
+	// finer than the cubes, so the bore has a skin of its own (see createUpright).
+	solid = cut(
+		solid,
+		Math.min(Math.max(radius - BEARING.outer - LINED, BEARING.at[0] - LINED - z), radius - SEAL - LINED),
+		0
+	);
+	// The hole for one of the ring's screws is finer than the cubes. So the housing's back is sunk,
+	// from the bore out, under the ring's seat, which has the holes (see createUpright). The
+	// sinking widens from its floor to the edge of the chamfer round the housing's back: a land
+	// left between the two would be narrower than a cube, and come out as a ridge.
+	const [brink, lean] = [HOUSING - STEP, (HOUSING - STEP - SCREWS - WELL) / WELL_DEPTH];
+	const sunk = (radius - brink + lean * (HOUSING_BACK - z)) / Math.hypot(1, lean);
+	solid = cut(solid, Math.max(sunk, HOUSING_BACK - WELL_DEPTH - z), 0);
+	for (const [earX, earY] of EARS) solid = cut(solid, fromAxis(x - earX, y - earY) - EAR_WELL, 0);
+	return solid;
 };
 
 /**
@@ -129,15 +171,7 @@ function createPlate({ scene, quality, finish }: Build) {
 	write('MESOTES', 0.62, 0.24, 0.0024, 900);
 	write('P/N  UPR-FL-0302     7075-T6', 0.62, 0.55, 0.0013, 600);
 	write('S/N  0147     MADE 24/26', 0.62, 0.8, 0.0013, 600);
-	// The code: a square of cells, with two solid edges for the scanner to find it by.
-	const [CELLS, CODE] = [12, 0.0088];
-	const [cellWide, cellHigh] = [(CODE / CELLS / WIDTH) * width, (CODE / CELLS / HEIGHT) * height];
-	const [left, top] = [(0.0095 / WIDTH) * width - (CELLS / 2) * cellWide, height / 2 - (CELLS / 2) * cellHigh];
-	for (let cell = 0; cell < CELLS * CELLS; cell++) {
-		const [column, row] = [cell % CELLS, Math.floor(cell / CELLS)];
-		const dark = column === 0 || row === CELLS - 1 || (column * 7 + row * 13 + column * row) % 3 === 0;
-		if (dark) context.fillRect(left + column * cellWide, top + row * cellHigh, cellWide + 0.5, cellHigh + 0.5);
-	}
+	squareCode(sheet, [0.0095 / WIDTH, 0.5], 0.0088);
 
 	// A rectangle with round corners, looking up the axle. It is read from that side, where x
 	// runs to the left, so its picture's u grows toward -x.
@@ -201,31 +235,114 @@ export function createUpright(build: Build, raised: number) {
 		PASS * PASSES
 	);
 	// Hard anodised: far darker than bare aluminium, and not as bright.
-	block.material = material(scene, 'hard anodised', {
-		colour: [0.1, 0.1, 0.108],
-		metallic: 1,
-		roughness: 0.42,
-		normal: milled(scene, PASSES, 0.6)
-	});
+	const anodised = { colour: [0.1, 0.1, 0.108] as [number, number, number], metallic: 1, roughness: 0.42 };
+	block.material = material(scene, 'hard anodised', { ...anodised, normal: milled(scene, PASSES, 0.6) });
+	/**
+	 * The same where a boring bar or a facing cutter has been, and not a mill: turned about the
+	 * axle, in fine lines, on a face whose profile is `length` metres long. It is darker down a hole.
+	 */
+	const bored = (length: number) => {
+		const lines = finish.lines.clone();
+		lines.vScale = length / GRAIN;
+		return material(scene, `bored ${length}`, { ...anodised, normal: lines, openness: true });
+	};
 
-	// A steel ring on the back of the housing holds the bearing in, under six socket screws.
-	const [inner, outer, bevel] = [NUT_BORE + 0.0025, BEARING - 0.0025, 0.0006];
-	const retainer = revolve(
+	// A steel ring on the back of the housing holds the bearings in, under six socket screws. A
+	// spigot on it goes down the bore as far as the rear bearing's outer race, and bears on it.
+	// Its top is the first side of its profile, and its foot the eighth.
+	const [outer, bevel] = [HOUSING - 0.0025, 0.0006];
+	const [top, spigot] = [HOUSING_BACK + RETAINER, BEARING.at[1] + BEARING.width];
+	const ring: ProfilePoint[] = [
+		[outer - bevel, top],
+		[NUT_BORE + bevel, top],
+		[NUT_BORE, top - bevel],
+		[NUT_BORE, spigot + bevel],
+		[NUT_BORE + bevel, spigot],
+		[BEARING.outer - bevel, spigot],
+		[BEARING.outer, spigot + bevel],
+		[BEARING.outer, HOUSING_BACK],
+		[outer, HOUSING_BACK],
+		[outer, top - bevel],
+		[outer - bevel, top]
+	];
+	const screwHoles = { count: 6, first: TURN / 12, radius: 0.0027 };
+	const retainer = drilled(
 		'bearing retainer',
 		scene,
-		[
-			[outer, HOUSING_BACK],
-			[outer, HOUSING_BACK + RETAINER - bevel],
-			[outer - bevel, HOUSING_BACK + RETAINER],
-			[inner + bevel, HOUSING_BACK + RETAINER],
-			[inner, HOUSING_BACK + RETAINER - bevel],
-			[inner, HOUSING_BACK]
-		],
-		{ segments: quality.segments }
+		ring,
+		{
+			0: { ...screwHoles, at: outer - bevel - SCREWS, depth: RETAINER },
+			7: { ...screwHoles, at: SCREWS - BEARING.outer, depth: 0 }
+		},
+		quality.segments
 	);
-	retainer.material = finish.plated;
+	retainer.material = finishFor(build, 'plated', lengthOf(ring), true);
+	// The housing is faced for the ring, and tapped for its screws. The face lies over the
+	// sinking in the solid, and the holes go down into it. It ends at the chamfer round the
+	// housing's back, and just covers the edge of it.
+	const [FACED, BREAK] = [HOUSING - STEP + 0.0002, 0.0006];
+	const seated: ProfilePoint[] = [
+		[FACED, HOUSING_BACK + PROUD],
+		[BEARING.outer + BREAK, HOUSING_BACK + PROUD]
+	];
+	// The bore, from that face to the front of the housing: the bearings' bore, the shoulder the
+	// front bearing is pressed up to, a lip that the seal is pressed up to from the front, the
+	// seal's bore, and the face round its mouth. Both of its mouths are broken. It is darker the
+	// further down it is, as a hole this wide and half this deep would be.
+	const LIP = SEAL - 0.0015;
+	const lined: ProfilePoint[] = [
+		seated[1],
+		[BEARING.outer, HOUSING_BACK - BREAK],
+		[BEARING.outer, BEARING.at[0]],
+		[LIP, BEARING.at[0]],
+		[LIP, SEAL_BACK],
+		[SEAL, SEAL_BACK],
+		[SEAL, HOUSING_FRONT + BREAK],
+		[SEAL + BREAK, HOUSING_FRONT - PROUD],
+		[SEAL + 0.007, HOUSING_FRONT - PROUD]
+	];
+	const deep = (HOUSING_BACK - HOUSING_FRONT) / 2;
+	const shut = SEAL / Math.hypot(SEAL, deep);
+	const bore = lattice(
+		'upright bore',
+		scene,
+		quality.segments,
+		lined.length,
+		(row, column) => {
+			const [radius, z] = lined[column];
+			const angle = (row / quality.segments) * TURN;
+			const down = Math.max(Math.min(z - HOUSING_FRONT, HOUSING_BACK - z), 0);
+			return {
+				position: [radius * Math.cos(angle), radius * Math.sin(angle), z],
+				uv: [row / quality.segments, lengthOf(lined.slice(0, column + 1)) / lengthOf(lined)],
+				openness: 1 + ((shut - 1) * down) / deep
+			};
+		},
+		true
+	);
+	bore.material = bored(lengthOf(lined));
+	const seat = drilled(
+		'bearing retainer seat',
+		scene,
+		seated,
+		{ 0: { ...screwHoles, radius: 0.0025, at: FACED - SCREWS, depth: WELL_DEPTH - 0.001, floor: true, sink: 0.0004 } },
+		quality.segments
+	);
+	seat.material = bored(lengthOf(seated));
+	// Each ear is faced bare where it is bolted: on its back, under the washer of the caliper's
+	// bolt, and on its front, where the caliper's lug is drawn up to it. The hole through it is
+	// with the face on its back.
+	const earSeat = spotFace('ear seat', scene, 0.0118, EAR_HOLE, { depth: EAR_BACK - LUG_BACK, through: true });
+	const earFace = spotFace('ear face', scene, 0.0138, EAR_HOLE);
+	[earSeat.material, earFace.material] = [finish.faced, finish.aluminium];
+	const earFaces = [earSeat, earFace].flatMap((part) =>
+		copies(part, EARS, (copy, [x, y]) => {
+			copy.position.set(x, y, part === earSeat ? EAR_BACK : LUG_BACK);
+			if (part === earFace) copy.rotation.x = Math.PI;
+		})
+	);
 	const [SCREW, SCREW_HEIGHT] = [0.005, 0.006];
-	const screw = capScrew('bearing screw', scene, SCREW, SCREW_HEIGHT);
+	const screw = capScrew('bearing screw', scene, SCREW, SCREW_HEIGHT, { radius: 0.0025, length: RETAINER + 0.0075, pitch: 0.0008 });
 	screw.material = finish.black;
 	// Its grade is stamped around its socket.
 	const grade = stamped(build, 'bearing screw mark', 'black', '12.9', [SCREW * 0.88, SCREW * 0.66], SCREW_HEIGHT, {
@@ -245,13 +362,15 @@ export function createUpright(build: Build, raised: number) {
 	// On the pin of each joint, a washer and a flange nut, with the pin's threaded end through it,
 	// all of titanium, as the caliper's bolts are. The pin has a socket in its end for the key that
 	// holds it while the nut is tightened. A stripe of lacquer runs from the pin over the nut and
-	// the washer onto the arm, on the side away from the axle. A joint is given by where it is,
+	// the washer onto the arm, on the side away from the axle. It is cut where it crosses from one
+	// part to the next, and each length stays on its own part. A joint is given by where it is,
 	// where the back of its arm lies, and how far from the pin that face is flat.
 	const [WASHER, WASHER_OUT, PIN, PIN_OUT, KEY] = [0.002, 0.0115, 0.014, 0.005, 0.002];
 	const JOINT_NUT = { flat: 0.0075, height: 0.0095, bore: PIN_OUT, flange: 0.0105 };
-	const jointWasher = washer('joint washer', scene, WASHER_OUT, WASHER);
+	const jointWasher = washer('joint washer', scene, WASHER_OUT, WASHER, PIN_OUT + 0.0003);
 	const jointNut = flangeNut('joint nut', scene, JOINT_NUT);
-	const jointPin = threadedEnd('joint pin', scene, PIN_OUT, PIN, 0.0015, KEY);
+	// The pin stands out of the arm's own face, through the washer.
+	const jointPin = threadedEnd('joint pin', scene, PIN_OUT, WASHER + PIN, 0.0015, KEY);
 	jointWasher.material = jointNut.material = jointPin.material = finish.titanium;
 	// The nut's maker, metal and thread are stamped around its face.
 	const jointMark = stamped(
@@ -267,42 +386,64 @@ export function createUpright(build: Build, raised: number) {
 		[LOWER, EYE_BACK, EYE - STEP],
 		[STEERING, STEERING_BACK, STEERING_END - STEP]
 	];
-	const stripes = joints.map(([, , flat], index) => {
-		const stripe = witness(
-			`joint stripe ${index + 1}`,
-			scene,
-			[
-				// It begins clear of the socket's mouth.
-				[KEY * 1.3, WASHER + PIN],
-				[PIN_OUT - 0.0014, WASHER + PIN],
-				[PIN_OUT + 0.0001, WASHER + PIN - 0.0012],
-				[PIN_OUT + 0.0001, WASHER + JOINT_NUT.height],
-				...flangeNutStroke(JOINT_NUT).map(([out, along]): [number, number] => [out, along + WASHER]),
-				[WASHER_OUT - 0.0006, WASHER],
-				[WASHER_OUT, WASHER - 0.0006],
-				[WASHER_OUT, 0],
-				[Math.max(flat, WASHER_OUT), 0],
-				[Math.max(flat, WASHER_OUT) + 0.003, -0.003]
-			],
-			0.0024
-		);
-		stripe.material = finish.marker;
-		return stripe;
-	});
-	const fastened = [jointWasher, jointNut, jointMark, jointPin].flatMap((part) =>
-		copies(part, joints, (copy, [[x, y], back]) => {
-			copy.position.set(x, y, back + (part === jointWasher ? 0 : WASHER));
-			// A point of the nut is at angle 0, and the stripe runs down between two. The writing on
-			// the nut breaks at angle 0, and the stripe crosses it there.
-			const away = Math.atan2(y, x);
-			if (part === jointNut) copy.rotation.z = away + TURN / 24;
-			if (part === jointMark) copy.rotation.z = away;
-		})
+	const stripe = (name: string, stroke: ProfilePoint[]) => {
+		const length = witness(`joint stripe on ${name}`, scene, stroke, 0.0024);
+		length.material = finish.marker;
+		return length;
+	};
+	const overNut = flangeNutStroke(JOINT_NUT).map(([out, along]): ProfilePoint => [out, along + WASHER]);
+	const pinStripe = stripe('pin', [
+		// It begins clear of the socket's mouth.
+		[KEY * 1.3, WASHER + PIN],
+		[PIN_OUT - 0.0014, WASHER + PIN],
+		[PIN_OUT + 0.0001, WASHER + PIN - 0.0012],
+		[PIN_OUT + 0.0001, WASHER + JOINT_NUT.height]
+	]);
+	const nutStripe = stripe('nut', [[PIN_OUT + 0.0001, WASHER + JOINT_NUT.height], ...overNut]);
+	const washerStripe = stripe('washer', [
+		overNut[overNut.length - 1],
+		[WASHER_OUT - 0.0006, WASHER],
+		[WASHER_OUT, WASHER - 0.0006],
+		[WASHER_OUT, 0]
+	]);
+	const armStripes = joints.map(([, , flat], index) =>
+		stripe(`arm ${index + 1}`, [
+			[WASHER_OUT, 0],
+			[Math.max(flat, WASHER_OUT), 0],
+			[Math.max(flat, WASHER_OUT) + 0.003, -0.003]
+		])
 	);
-	joints.forEach(([[x, y], back], index) => {
-		stripes[index].position.set(x, y, back);
-		stripes[index].rotation.z = Math.atan2(y, x);
-	});
+	/** Sets a part of a joint where the joint is, with angle 0 on the side away from the axle, where the stripe is. */
+	const atJoint = (part: AbstractMesh, [[x, y], back]: (typeof joints)[number]) => {
+		part.position.set(x, y, back);
+		part.rotation.z = Math.atan2(y, x);
+	};
+	const [jointWashers, jointNuts, jointPins] = [
+		[jointWasher, washerStripe],
+		[jointNut, jointMark, nutStripe],
+		[jointPin, pinStripe]
+	].map((parts) =>
+		parts.flatMap((part) =>
+			copies(part, joints, (copy, joint) => {
+				atJoint(copy, joint);
+				if (part === jointNut || part === jointMark) copy.position.z += WASHER;
+				// A point of the nut is at angle 0, and the stripe runs down between two. The writing on
+				// the nut breaks at angle 0, and the stripe crosses it there. The pin is as it was fitted.
+				if (part === jointNut) copy.rotation.z += TURN / 24;
+				if (part === jointPin) copy.rotation.z = 0;
+			})
+		)
+	);
+	armStripes.forEach((length, index) => atJoint(length, joints[index]));
 
-	return [block, retainer, ...screws, ...fastened, ...stripes, ...createPlate(build)];
+	return {
+		// The upright, with its plate and the pins of its joints. Each joint's washer and nut back off its pin.
+		upright: [
+			piece([block, seat, bore, ...earFaces, ...createPlate(build), ...jointPins, ...armStripes]),
+			piece(jointWashers, along(0.03)),
+			piece(jointNuts, along(0.055))
+		],
+		// What holds the bearing in comes off the back of the housing: the ring, and its screws after it.
+		retainer: [piece([retainer], along(0.265)), piece(screws, along(0.325))]
+	};
 }

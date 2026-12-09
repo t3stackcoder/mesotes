@@ -19,6 +19,9 @@ apps/compute/target/
 e2e/test-results/
 e2e/playwright-report/
 
+# stills kept for review
+exploded-view-pairs/
+
 # OS
 .DS_Store
 Thumbs.db

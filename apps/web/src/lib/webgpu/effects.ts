@@ -18,7 +18,8 @@ import type { Quality } from './quality.ts';
  * Builds everything between the scene's geometry and the screen, at one level of quality: the
  * lamps' shadows, ambient occlusion, bloom, tone mapping and edge smoothing.
  * Distances are in metres, for a subject about a metre across. It stands still under its lamps,
- * the first of which is the key: only the camera moves.
+ * the first of which is the key, so their shadows are drawn once and kept. When it has moved,
+ * `redrawShadows` draws them once more.
  *
  * The scene is drawn in linear light into half-float targets and stays that way until the last
  * step maps it to the display, so a highlight many times brighter than white survives to bloom.
@@ -27,7 +28,7 @@ import type { Quality } from './quality.ts';
  * from the frame. Such frames are drawn off stage: the last whole frame stays on the screen until
  * the next one is whole.
  *
- * Returns a function that takes it all down again, which is how a change of level is made.
+ * `remove` takes it all down again, which is how a change of level is made.
  */
 export function createEffects(
 	scene: Scene,
@@ -136,13 +137,18 @@ export function createEffects(
 		}
 	});
 
-	return () => {
-		scene.onAfterRenderObservable.remove(staging);
-		enter(entering.length);
-		camera.outputRenderTarget = null;
-		offstage.dispose();
-		for (const pipeline of pipelines) pipeline.dispose();
-		for (const shadow of shadows) shadow.dispose();
-		scene.resetDrawCache();
+	return {
+		remove() {
+			scene.onAfterRenderObservable.remove(staging);
+			enter(entering.length);
+			camera.outputRenderTarget = null;
+			offstage.dispose();
+			for (const pipeline of pipelines) pipeline.dispose();
+			for (const shadow of shadows) shadow.dispose();
+			scene.resetDrawCache();
+		},
+		redrawShadows() {
+			for (const shadow of shadows) shadow.getShadowMap()?.resetRefreshCounter();
+		}
 	};
 }

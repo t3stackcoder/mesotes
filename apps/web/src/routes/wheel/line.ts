@@ -1,18 +1,21 @@
 import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import { revolve } from '#lib/webgpu/geometry.ts';
+import { revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
 import { createSheet, letter, texelsOf } from '#lib/webgpu/lettering.ts';
 import { material } from '#lib/webgpu/materials.ts';
-import { chamfer, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
+import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
 import { dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
 import { INLET } from './caliper.ts';
 import {
 	aim,
+	along,
 	boltHead,
+	capNut,
 	copies,
 	GRAIN,
 	LETTERS,
 	nut,
+	piece,
 	spotFace,
 	stamped,
 	thread,
@@ -34,14 +37,20 @@ import { HOUSING_BACK, RETAINER, SCREWS } from './upright.ts';
 const [HOSE, SLEEVE] = [0.0031, 0.0048];
 /** A sleeve's length, and the neck of the fitting that goes into it. */
 const [SLEEVE_LENGTH, NECK] = [0.017, 0.004];
+/** The hole the fluid goes through, in the hose's fittings and in the union. */
+const BORE = 0.0015;
 
 /** The banjo's eye: its radius and half its thickness. A copper washer seals each of its faces. */
 const [EYE, EYE_HALF, SEAL] = [0.008, 0.0045, 0.0012];
+/** The bolt through the eye, and the hole it goes through, in the eye and in both washers. */
+const [BOLT_THREAD, EYE_HOLE] = [{ radius: 0.005, pitch: 0.001 }, 0.0052];
 /** The way the banjo's neck points, across the back of the caliper: up, and in toward the union. */
 const NECK_TURN = 2;
 /** Its sleeve begins this far from the middle of the eye. */
 const NECK_LENGTH = 0.013;
 
+/** The union's thread: how far from its axis its crests are. */
+const UNION = 0.005;
 /** The bracket's sheet is this thick. Its foot lies on the bearing's ring, under the first of the ring's screws. */
 export const FOOT = 0.002;
 const SCREW = [SCREWS * Math.cos(TURN / 12), SCREWS * Math.sin(TURN / 12)];
@@ -63,7 +72,9 @@ const roundedBox = (x: number, y: number, halfWidth: number, halfHeight: number,
 const banjo: Solid = (x, y, z) => {
 	const eye = chamfer(fromAxis(x, y) - EYE, slab(z, EYE_HALF), 0.0008);
 	const neck = Math.max(fromAxis(y, z) - NECK, x - NECK_LENGTH - 0.002, -x);
-	return join(eye, neck, 0.0015);
+	// The hole for the bolt, with the edge of each mouth broken.
+	const hole = fromAxis(x, y) - EYE_HOLE - Math.max(Math.abs(z) - (EYE_HALF - 0.0006), 0);
+	return cut(join(eye, neck, 0.0015), hole, 0);
 };
 
 /** The bracket, where it stands: a foot bent up into a tab, from one piece of sheet. */
@@ -81,8 +92,9 @@ const bracket: Solid = (x, y, z) => {
 		slab(x - TAB, FOOT / 2),
 		0
 	);
-	// The sheet is bent on a radius.
-	return join(foot, tab, 0.002);
+	// The sheet is bent on a radius, and punched: its foot for the screw, and its tab for the union.
+	const holes = Math.min(fromAxis(x - SCREW[0], y - SCREW[1]) - 0.0028, fromAxis(y - UNION_UP, z - UNION_BACK) - UNION + 0.0002);
+	return cut(join(foot, tab, 0.002), holes, 0);
 };
 
 export function createLine(build: Build) {
@@ -106,53 +118,81 @@ export function createLine(build: Build) {
 	eye.rotation.z = NECK_TURN;
 	eye.position = eyeAt;
 	eye.material = finish.plated;
-	const seal = washer('banjo seal', scene, EYE - 0.0001, SEAL);
+	const seal = washer('banjo seal', scene, EYE - 0.0001, SEAL, EYE_HOLE);
 	seal.material = finish.copper;
 	const seals = copies(seal, [0, SEAL + 2 * EYE_HALF], (copy, along) =>
 		copy.position.set(INLET[0], INLET[1], INLET[2] + along)
 	);
+	// The bolt is plain through the seals and the eye, and threaded into the caliper. It is drilled
+	// up its end, for the fluid.
 	const [BOLT, BOLT_HEIGHT, STACK] = [0.0064, 0.0062, 2 * (SEAL + EYE_HALF)];
-	const bolt = boltHead('banjo bolt', scene, { flat: BOLT, height: BOLT_HEIGHT, flange: 0.0076 });
+	const bolt = boltHead(
+		'banjo bolt',
+		scene,
+		{ flat: BOLT, height: BOLT_HEIGHT, flange: 0.0076 },
+		{ ...BOLT_THREAD, length: STACK + 0.009, grip: STACK - 0.001, hollow: [0.002, 0.012] }
+	);
 	bolt.material = finish.titanium;
 	const boltMark = stamped(build, 'banjo bolt mark', 'titanium', 'M10 x 1.0', [0.0062, 0.0039], BOLT_HEIGHT);
 	// The stripe of lacquer that says it is tight: over the bolt's head and down one of its flats,
-	// down the side of the banjo's eye, and onto the caliper, on the side away from the hose.
-	const stripe = witness(
-		'banjo bolt stripe',
-		scene,
+	// down the side of the banjo's eye, and onto the caliper, on the side away from the hose. It
+	// is cut where it crosses from one part to the next, and each length stays on its own part:
+	// the bolt, the upper seal, the eye, the lower seal, and the caliper.
+	const strokes: ProfilePoint[][] = [
 		[
 			[0.0039, BOLT_HEIGHT],
 			[BOLT, BOLT_HEIGHT],
 			[BOLT, 0.0015],
 			[0.00765, 0.0015],
+			[0.00765, 0]
+		],
+		[
 			[0.00765, 0],
 			[EYE - 0.0001, 0],
+			[EYE - 0.0001, -SEAL]
+		],
+		[
 			[EYE - 0.0001, -SEAL],
 			[EYE, -SEAL - 0.0008],
 			[EYE, 0.0008 + SEAL - STACK],
+			[EYE - 0.0001, SEAL - STACK]
+		],
+		[
 			[EYE - 0.0001, SEAL - STACK],
+			[EYE - 0.0001, -STACK]
+		],
+		[
 			[EYE - 0.0001, -STACK],
 			[EYE + 0.0042, -STACK]
-		],
-		0.002
-	);
-	stripe.material = finish.marker;
+		]
+	];
 	// A corner of the head is at angle 0, and the stripe lies over the middle of a flat. It
 	// crosses the writing on the head where that breaks, at angle 0.
 	const STRIPE_TURN = NECK_TURN + Math.PI;
+	const [boltStripe, upperStripe, eyeStripe, lowerStripe, seatStripe] = strokes.map((stroke, length) => {
+		const stripe = witness(`banjo bolt stripe ${length + 1}`, scene, stroke, 0.002);
+		stripe.material = finish.marker;
+		stripe.rotation.z = STRIPE_TURN;
+		stripe.position.set(INLET[0], INLET[1], INLET[2] + STACK);
+		return stripe;
+	});
 	bolt.rotation.z = STRIPE_TURN + Math.PI / 6;
-	boltMark.rotation.z = stripe.rotation.z = STRIPE_TURN;
-	for (const part of [bolt, boltMark, stripe]) part.position.set(INLET[0], INLET[1], INLET[2] + STACK);
-	// The caliper's crown is faced for the lower seal.
-	const seat = spotFace('banjo seat', scene, EYE + 0.0024, 0.003);
+	boltMark.rotation.z = STRIPE_TURN;
+	for (const part of [bolt, boltMark]) part.position.set(INLET[0], INLET[1], INLET[2] + STACK);
+	// The caliper's crown is faced for the lower seal, and tapped for the bolt.
+	const seat = spotFace('banjo seat', scene, EYE + 0.0024, BOLT_THREAD.radius, { depth: 0.01, pitch: BOLT_THREAD.pitch });
 	seat.position.set(INLET[0], INLET[1], INLET[2]);
-	seat.material = finish.aluminium;
+	seat.material = finish.faced;
 
 	// A sleeve is crimped over each end of the hose, in two bands, onto the neck of its fitting.
+	// The neck ends in a flat seat, with the hole the fluid goes through.
 	const sleeve = revolve(
 		'hose sleeve',
 		scene,
 		[
+			[0, -0.0005],
+			[BORE, -0.001],
+			[BORE, -0.003],
 			[NECK, -0.003],
 			[NECK, 0],
 			[SLEEVE - 0.0006, 0],
@@ -175,7 +215,7 @@ export function createLine(build: Build) {
 	// The union's parts are strung along its axis, which runs back along the car: toward the
 	// caliper, a shoulder against the tab, the hose's swivel nut and its sleeve.
 	const toward = Vector3.Right();
-	const along = (reach: number) => union.add(toward.scale(reach));
+	const onUnion = (reach: number) => union.add(toward.scale(reach));
 	const [SHOULDER, SWIVEL] = [0.005, 0.009];
 	const swivelAt = FOOT / 2 + SHOULDER + 0.0012;
 	const sleeveAt = swivelAt + SWIVEL + 0.002;
@@ -183,7 +223,7 @@ export function createLine(build: Build) {
 		sleeve,
 		[
 			{ at: eyeAt.add(neckWay.scale(NECK_LENGTH)), way: neckWay },
-			{ at: along(sleeveAt), way: toward }
+			{ at: onUnion(sleeveAt), way: toward }
 		],
 		(copy, { at, way }) => {
 			aim(copy, way);
@@ -201,8 +241,8 @@ export function createLine(build: Build) {
 			new Vector3(0.131, 0.029, 0.112),
 			new Vector3(0.112, 0.0405, 0.1195),
 			new Vector3(0.097, 0.0437, 0.1222),
-			along(sleeveAt + SLEEVE_LENGTH + 0.001),
-			along(sleeveAt + SLEEVE_LENGTH - 0.004)
+			onUnion(sleeveAt + SLEEVE_LENGTH + 0.001),
+			onUnion(sleeveAt + SLEEVE_LENGTH - 0.004)
 		],
 		8
 	).getPoints();
@@ -273,17 +313,30 @@ export function createLine(build: Build) {
 		GRAIN
 	);
 	stand.material = finish.plated;
+	// Each end of the body is a cone that a fitting seats on, about the hole the fluid goes through.
 	const [JAM, BARE] = [0.0045, 0.003];
+	const [capEnd, hoseEnd] = [-FOOT / 2 - JAM - BARE - 0.002, swivelAt + 0.002];
 	const body = revolve(
 		'union',
 		scene,
-		thread(0.005, -FOOT / 2 - JAM - BARE - 0.002, swivelAt + 0.002, 0.001),
+		[
+			[0, capEnd + 0.0045],
+			[BORE, capEnd + 0.004],
+			[BORE, capEnd - 0.0015],
+			[BORE + 0.0004, capEnd - 0.0015],
+			...thread(UNION, capEnd, hoseEnd, 0.001),
+			[BORE + 0.0004, hoseEnd + 0.0015],
+			[BORE, hoseEnd + 0.0015],
+			[BORE, hoseEnd - 0.004],
+			[0, hoseEnd - 0.0045]
+		],
 		{ segments: 32 }
 	);
-	const shoulder = nut('union shoulder', scene, 0.0065, SHOULDER, 0.005);
-	const swivel = nut('hose nut', scene, 0.006, SWIVEL, NECK + 0.0001);
-	const jam = nut('union nut', scene, 0.0065, JAM, 0.005);
-	const cap = boltHead('union cap', scene, { flat: 0.006, height: 0.0095 });
+	const shoulder = nut('union shoulder', scene, 0.0065, SHOULDER, UNION);
+	// The hose's nut is screwed onto the union, and the neck of the hose's fitting comes through it.
+	const swivel = nut('hose nut', scene, 0.006, SWIVEL, NECK + 0.0001, UNION);
+	const jam = nut('union nut', scene, 0.0065, JAM, UNION);
+	const cap = capNut('union cap', scene, { flat: 0.006, height: 0.0095 }, UNION, 0.0075, 0.001);
 	const strung: [part: typeof body, reach: number, way: Vector3, finish: typeof finish.plated][] = [
 		[body, 0, toward, finish.stainless],
 		[shoulder, FOOT / 2, toward, finish.plated],
@@ -293,9 +346,29 @@ export function createLine(build: Build) {
 	];
 	for (const [part, reach, way, plating] of strung) {
 		aim(part, way);
-		part.position = along(reach);
+		part.position = onUnion(reach);
 		part.material = plating;
 	}
 
-	return [eye, ...seals, seat, bolt, boltMark, stripe, ...sleeves, hose, label, stand, body, shoulder, swivel, jam, cap];
+	// The bracket comes off the bearing's ring behind the upright, and the union's parts leave its
+	// tab along the union's axis, each its own way.
+	const OFF = 0.285;
+	const apart = (reach: number) => new Vector3(reach, 0, OFF);
+	return {
+		// What stays on the caliper: the hose with its fittings, which lifts off the crown, the seal
+		// under the banjo and the one over it, and the bolt through them all.
+		hose: [
+			piece([seat, seatStripe]),
+			piece([seals[0], lowerStripe], along(0.011)),
+			piece([eye, eyeStripe, ...sleeves, hose, label, swivel], along(0.022)),
+			piece([seals[1], upperStripe], along(0.036)),
+			piece([bolt, boltMark, boltStripe], along(0.07))
+		],
+		union: [
+			piece([stand], along(OFF)),
+			piece([body, shoulder], apart(0.03)),
+			piece([jam], apart(-0.02)),
+			piece([cap], apart(-0.045))
+		]
+	};
 }

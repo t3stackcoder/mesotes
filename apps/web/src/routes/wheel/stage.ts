@@ -73,7 +73,8 @@ export type Status = Reading & { hardware: string };
  * `hardware` is what the page's probe found. `report` is called once a second with what the
  * tuner measured. Getting the wheel on the screen takes a few seconds, and `announce` is told
  * each step of it as it begins, with roughly how much of the wait is over by then. Resolves, once
- * the first picture is on the canvas, with a function that stops everything and frees the GPU.
+ * the first picture is on the canvas, with `explode`, which takes the wheel apart by an amount from
+ * 0, where it is whole, to 1, and `dispose`, which stops everything and frees the GPU.
  */
 export async function showWheel(
 	canvas: HTMLCanvasElement,
@@ -120,6 +121,9 @@ export async function showWheel(
 	// reflections. The room mirrors in every part, but only a lamp casts shadows, so the lamps
 	// carry most of the light and the room is turned down to make up for it.
 	const LAMP_DISTANCE = 3;
+	// A lamp's shadows are kept from this far above the middle of the wheel, toward the lamp, to
+	// this far past it, where the wheel's shadow ends on the floor.
+	const [LAMP_ABOVE, LAMP_BELOW] = [0.6, 1.2];
 	const lamp = (name: string, toward: Vector3, intensity: number) => {
 		const light = new DirectionalLight(name, toward.negate(), scene);
 		light.position = centre.add(toward.scale(LAMP_DISTANCE));
@@ -128,9 +132,8 @@ export async function showWheel(
 		// the softbox's, where rubber would otherwise glint. Lacquer and bare metal take no
 		// highlight from a lamp at all (see materials.ts).
 		light.radius = 0.4;
-		// Its shadows are kept from above the wheel to where the wheel's shadow ends on the floor.
-		light.shadowMinZ = LAMP_DISTANCE - 0.6;
-		light.shadowMaxZ = LAMP_DISTANCE + 1.2;
+		light.shadowMinZ = LAMP_DISTANCE - LAMP_ABOVE;
+		light.shadowMaxZ = LAMP_DISTANCE + LAMP_BELOW;
 		return light;
 	};
 	const key = lamp('key', KEY_LIGHT, 5);
@@ -196,7 +199,7 @@ export async function showWheel(
 
 	let scale = 1;
 	let tier: Tier | undefined;
-	let removeEffects = () => {};
+	let effects: ReturnType<typeof createEffects> | undefined;
 	const stopTuning = autoTune(
 		engine,
 		hardware,
@@ -204,8 +207,8 @@ export async function showWheel(
 			scale = level.scale;
 			if (level.tier === tier) return;
 			tier = level.tier;
-			removeEffects();
-			removeEffects = createEffects(scene, camera, [key, back], wheel.meshes, QUALITY[tier]);
+			effects?.remove();
+			effects = createEffects(scene, camera, [key, back], wheel.meshes, QUALITY[tier]);
 		},
 		(reading) => report({ ...reading, hardware: hardware.gpu })
 	);
@@ -289,11 +292,47 @@ export async function showWheel(
 		});
 	});
 
-	return () => {
-		pause?.removeEventListener('change', setPaused);
-		gsap.globalTimeline.paused(false);
-		motion.revert();
-		stopTuning();
-		engine.dispose();
+	// The wheel comes apart along its axle. The camera keeps the middle of it in the middle of the
+	// frame, and stands back as far as keeps all of it in the frame: by as much as the wheel has grown
+	// since it was last asked, so that a visitor who has come closer stays closer.
+	const whole = wheel.explode(0);
+	/**
+	 * What the lens's angle must span, which is measured across the frame's shorter side (see
+	 * `fit`). Whole, the wheel is as wide as it is tall from any side. Apart, it is longest seen
+	 * from beside it, where it is as long as it reaches along the axle. The frame holds its
+	 * height one way and its length the other.
+	 */
+	const spanOf = ({ front, back }: typeof whole) => {
+		const [tall, long] = [2 * TYRE_RADIUS, Math.max(back - front, 2 * TYRE_RADIUS)];
+		const [width, height] = [canvas.clientWidth, canvas.clientHeight];
+		return width < height ? Math.max(long, (tall * width) / height) : Math.max(tall, (long * height) / width);
+	};
+	let span = spanOf(whole);
+
+	return {
+		explode(amount: number) {
+			const reach = wheel.explode(amount);
+			camera.target.z = (reach.front + reach.back - whole.front - whole.back) / 2;
+			const grown = spanOf(reach) / span;
+			span = spanOf(reach);
+			camera.upperRadiusLimit = (camera.upperRadiusLimit ?? 0) * grown;
+			camera.radius *= grown;
+			// A part that has gone along the axle is nearer one lamp and further from the other, by
+			// about half as far as it has gone. Setting a lamp's range also fits its shadows to the
+			// parts where they now are.
+			const gone = 0.55 * Math.max(whole.front - reach.front, reach.back - whole.back);
+			for (const light of [key, back]) {
+				light.shadowMinZ = LAMP_DISTANCE - LAMP_ABOVE - gone;
+				light.shadowMaxZ = LAMP_DISTANCE + LAMP_BELOW + gone;
+			}
+			effects?.redrawShadows();
+		},
+		dispose() {
+			pause?.removeEventListener('change', setPaused);
+			gsap.globalTimeline.paused(false);
+			motion.revert();
+			stopTuning();
+			engine.dispose();
+		}
 	};
 }

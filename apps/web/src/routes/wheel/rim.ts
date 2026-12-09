@@ -1,12 +1,13 @@
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
-import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
-import { arc, lattice, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { arc, drilled, lattice, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
 import { createSheet, heightsOf, letter, texelsOf } from '#lib/webgpu/lettering.ts';
 import { carbonFibre, material } from '#lib/webgpu/materials.ts';
 import { carbonWeave, dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import { HUB_BACK, JOURNAL, NOSE, NOSE_THREAD, NUT_FOOT, PEGS } from './axle.ts';
 import {
+	along,
 	around,
 	circle,
 	copies,
@@ -15,17 +16,15 @@ import {
 	lengthOf,
 	letteredBand,
 	LETTERS,
-	lockNut,
-	lockNutStroke,
 	nut,
+	patch,
+	piece,
 	PROUD,
-	socket,
+	shade,
 	stamped,
 	thread,
 	tube,
 	TURN,
-	washer,
-	witness,
 	type Build
 } from './parts.ts';
 
@@ -256,84 +255,52 @@ export function createRim(build: Build) {
 		return mesh;
 	};
 
-	// The hub the spokes grow from.
+	// The hub the spokes grow from, on the axle's journal. The nut's foot is sunk in its front,
+	// and its back clamps the bell's crown to the axle's flange. The pegs that drive it go into
+	// five sockets in its back, which is the last side of its profile.
+	const [FLANGE_OUT, HUB_OUT] = [0.047, 0.084];
 	const hubProfile: ProfilePoint[] = [
-		[0.03, -0.05],
+		[JOURNAL, HUB_BACK],
+		[JOURNAL, NUT_FOOT],
+		[FLANGE_OUT + 0.0002, NUT_FOOT],
+		[FLANGE_OUT + 0.0002, -0.05],
 		[0.056, -0.05],
 		...arc([0.056, -0.04], 0.01, -Math.PI / 2, 0, 5),
 		[0.066, -0.012],
-		[0.084, -0.002],
-		[0.084, 0.008],
-		[0.03, 0.008],
-		[0.03, -0.05]
+		[HUB_OUT, -0.002],
+		[HUB_OUT, HUB_BACK],
+		[JOURNAL, HUB_BACK]
 	];
-	const hub = revolve('hub', scene, hubProfile, { segments });
-	hub.material = finishFor(build, 'anodised', lengthOf(hubProfile));
-
-	// The axle, which closes the bore through the hub and the nut. Behind the upright it steps
-	// down to a threaded end. It is hollow, and a plug is screwed into its end, below the face.
-	const [SHOULDER, END, THREAD] = [0.093, 0.111, 0.022];
-	const [HOLLOW, RECESS] = [0.0125, 0.005];
-	const axleProfile: ProfilePoint[] = [
-		[0.03, -0.06],
-		[0.03, SHOULDER],
-		[THREAD, SHOULDER],
-		...thread(THREAD, SHOULDER, END - 0.0015, 0.002),
-		[THREAD - 0.0015, END],
-		[HOLLOW + 0.001, END],
-		[HOLLOW, END - 0.001],
-		[HOLLOW, END - RECESS]
-	];
-	const axle = revolve('axle', scene, axleProfile, { segments });
-	axle.material = finishFor(build, 'stainless', lengthOf(axleProfile));
-	const axlePlug = fastener('axle plug', scene, [circle(HOLLOW, 0), ...socket(0.005, 0, 0.006)]);
-	axlePlug.position.z = END - RECESS;
-	axlePlug.material = finish.black;
-	// Its thread and the torque for its nut are etched around its end.
-	const axleMark = stamped(build, 'axle mark', 'stainless', 'M44 x 2.0   ·   480 Nm', [THREAD - 0.0024, HOLLOW + 0.0018], END, {
-		height: 0.0022
-	});
-
-	// On the thread, a lock nut on a hardened washer, and across them all a stripe of lacquer:
-	// from the axle's end, over the nut and the washer, onto the upright. Its heights are from the
-	// shoulder the washer lies on.
-	const [AXLE_WASHER, WASHER_OUT] = [0.002, 0.0395];
-	const AXLE_NUT = { flat: 0.0275, height: 0.0125, bore: THREAD, flange: 0.0375 };
-	const axleWasher = washer('axle washer', scene, WASHER_OUT, AXLE_WASHER);
-	axleWasher.position.z = SHOULDER;
-	axleWasher.material = finish.stainless;
-	const axleNut = lockNut('axle nut', scene, AXLE_NUT);
-	axleNut.position.z = SHOULDER + AXLE_WASHER;
-	axleNut.material = finish.plated;
-	const axleStripe = witness(
-		'axle nut stripe',
+	const hub = drilled(
+		'hub',
 		scene,
-		[
-			[0.0162, END - SHOULDER],
-			[THREAD - 0.0015, END - SHOULDER],
-			[THREAD + 0.0002, END - SHOULDER - 0.0015],
-			[THREAD + 0.0002, AXLE_WASHER + AXLE_NUT.height],
-			...lockNutStroke(AXLE_NUT).map(([out, along]): ProfilePoint => [out, along + AXLE_WASHER]),
-			[WASHER_OUT - 0.0006, AXLE_WASHER],
-			[WASHER_OUT, AXLE_WASHER - 0.0006],
-			[WASHER_OUT, 0],
-			[WASHER_OUT + 0.002, 0]
-		],
-		0.0034
+		hubProfile,
+		{
+			[hubProfile.length - 2]: {
+				count: PEGS.count,
+				first: PEGS.first,
+				at: HUB_OUT - PEGS.out,
+				radius: PEGS.radius + 0.0002,
+				depth: HUB_BACK - PEGS.nose + 0.001,
+				floor: true,
+				sink: 0.0005
+			}
+		},
+		segments
 	);
-	axleStripe.position.z = SHOULDER;
-	axleStripe.material = finish.marker;
-	// A point of the nut is at angle 0, and the stripe runs down between two. It crosses the
-	// writing on the axle's end where that breaks, at angle 0.
-	const STRIPE_TURN = -0.9;
-	axleMark.rotation.z = axleStripe.rotation.z = STRIPE_TURN;
-	axleNut.rotation.z = STRIPE_TURN + TURN / 24;
+	hub.material = finishFor(build, 'anodised', lengthOf(hubProfile), true);
+	// What it is, is etched round its back by a laser, which leaves black anodising pale.
+	const hubMark = stamped(build, 'hub mark', 'anodised', 'MESOTES   ·   CF-R20-H   ·   7075-T6   ·   0147', [0.052, 0.042], HUB_BACK, {
+		times: 1,
+		height: 0.003,
+		tone: 9
+	});
 
 	// The single nut that holds the wheel on, in titanium. It is built standing on the hub, and
 	// then turned to face out of the wheel. Around its side twelve flutes are milled for the
 	// socket that tightens it, each with a ball-ended cutter that runs out at both ends. The bevel
 	// between its side and its face is engraved, and has a band to itself.
-	const [FOOT, FACE] = [-0.046, -0.078];
+	const [FOOT, FACE] = [NUT_FOOT, -0.078];
 	const [SIDE, FLUTES, CUTTER, FLUTE_DEPTH] = [0.041, 12, 0.004, 0.002];
 	const BEVEL: [ProfilePoint, ProfilePoint] = [
 		[0.034, FACE],
@@ -358,13 +325,22 @@ export function createRim(build: Build) {
 		return from < SLOT_HALF ? [floor, HEIGHT - SLOT_DEPTH] : [out, HEIGHT];
 	};
 	const titanium = [0.42, 0.39, 0.36] as const;
+	// Inside, from the recess in its face: a bore that the cap is pressed into, a shoulder over
+	// the end of the axle's nose, the thread, with its mouth countersunk, and the foot it is
+	// tightened down on.
+	const [CAP_BORE, OVER_NOSE] = [0.014, FOOT - NOSE + 0.0008];
 	const nutParts = [
 		fastener(
 			'centre lock',
 			scene,
 			[
-				circle(0.047, 0),
-				circle(0.047, 0.004),
+				circle(CAP_BORE, HEIGHT - 0.012),
+				circle(CAP_BORE, OVER_NOSE),
+				circle(NOSE_THREAD - 0.0006, OVER_NOSE),
+				...thread(NOSE_THREAD + 0.0002, OVER_NOSE - 0.0012, 0.0016, 0.002).map(([out, up]) => circle(out, up)),
+				circle(NOSE_THREAD + 0.0012, 0),
+				circle(FLANGE_OUT, 0),
+				circle(FLANGE_OUT, 0.004),
 				circle(SIDE, 0.01),
 				side(0.0105, 0),
 				side(0.0115, 0.7),
@@ -385,7 +361,7 @@ export function createRim(build: Build) {
 				slotted(0.0323, 0.0323),
 				// The bore falls away at one in two, and a slot's floor runs out onto it.
 				slotted(0.02, 0.02 - SLOT_DEPTH / 2),
-				circle(0.014, HEIGHT - 0.012)
+				circle(CAP_BORE, HEIGHT - 0.012)
 			],
 			24 * FLUTES
 		)
@@ -398,9 +374,7 @@ export function createRim(build: Build) {
 
 	const engraved = letteredBand(build, 'centre lock bevel', ...BEVEL);
 	const { context } = engraved.sheet;
-	const shade = (metal: readonly number[], by: number) =>
-		`rgb(${metal.map((part) => Math.round(255 * (part * by) ** (1 / 2.2))).join(' ')})`;
-	context.fillStyle = shade(titanium, 1);
+	context.fillStyle = shade(titanium);
 	context.fillRect(0, 0, engraved.sheet.width, engraved.sheet.height);
 	// A laser leaves the metal dark where it has written.
 	context.fillStyle = shade(titanium, 0.12);
@@ -453,8 +427,9 @@ export function createRim(build: Build) {
 	clip.material = finish.stainless;
 
 	// The cap in the nut's bore, with the maker's mark: a ring about a dot. Its picture runs from
-	// the middle of the cap to its edge.
-	const CAP = 0.0146;
+	// the middle of the cap to its edge. It is a cup pressed from sheet, and its skirt is sprung
+	// into the bore behind it.
+	const [CAP, CAP_FACE] = [0.0146, -0.0685];
 	const mark = createSheet(4, 256, () => 1, 1);
 	mark.context.fillStyle = 'rgb(20 20 22)';
 	mark.context.fillRect(0, 0, 4, 256);
@@ -469,8 +444,8 @@ export function createRim(build: Build) {
 		'centre cap',
 		scene,
 		[
-			[0, -0.0685],
-			[CAP, -0.0685]
+			[0, CAP_FACE],
+			[CAP, CAP_FACE]
 		],
 		{ segments }
 	);
@@ -484,20 +459,51 @@ export function createRim(build: Build) {
 		roughness: 0.22,
 		clearCoat: 0.03
 	});
+	const [SKIRT, SHEET] = [0.0042, 0.0006];
+	const capSkirt = revolve(
+		'centre cap skirt',
+		scene,
+		[
+			[CAP, CAP_FACE],
+			[CAP, CAP_FACE + 0.0003],
+			[CAP_BORE, CAP_FACE + 0.0009],
+			[CAP_BORE, CAP_FACE + SKIRT - 0.0003],
+			[CAP_BORE - SHEET / 2, CAP_FACE + SKIRT],
+			[CAP_BORE - SHEET, CAP_FACE + SKIRT - 0.0003],
+			[CAP_BORE - SHEET, CAP_FACE + SHEET],
+			[0, CAP_FACE + SHEET]
+		],
+		{ segments }
+	);
+	capSkirt.material = finish.anodised;
 
 	// The valve, through the barrel between two pairs of spokes, leaning out to be reached: a
 	// rubber seat against the barrel, a nut that clamps it there, the threaded stem, and a knurled
 	// cap. Each is built along the axle, pointing out of the wheel, and leant as the others are.
+	// Leant so, the valve goes square through the side of the well, and comes out `THROUGH` from its
+	// seat, inside the tyre. Its head is there, on a rubber washer that the nut draws down.
+	const [THROUGH, WASHER, HEAD] = [0.02, 0.0013, 0.0054];
 	const KNURLS = 20;
 	const knurled = (up: number) => (angle: number): [number, number] => [
 		0.0046 - 0.0004 * Math.abs(Math.sin((KNURLS * angle) / 2)),
 		up
 	];
-	const valveNut = nut('valve nut', scene, 0.0055, 0.004, 0.0038);
+	const [STEM, STEM_PITCH] = [0.0038, 0.0008];
+	const valveNut = nut('valve nut', scene, 0.0055, 0.004, STEM);
+	// The cap is blind, and tapped from its foot.
 	const valveCap = fastener(
 		'valve cap',
 		scene,
-		[circle(0.0038, 0), circle(0.0046, 0.0008), knurled(0.0016), knurled(0.0105), circle(0.0038, 0.012), circle(0, 0.012)],
+		[
+			circle(0, 0.0105),
+			...thread(STEM + 0.1 * STEM_PITCH, 0.0105, STEM_PITCH, STEM_PITCH).map(([out, along]) => circle(out, along)),
+			circle(STEM, 0),
+			circle(0.0046, 0.0008),
+			knurled(0.0016),
+			knurled(0.0105),
+			circle(0.0038, 0.012),
+			circle(0, 0.012)
+		],
 		4 * KNURLS
 	);
 	for (const [part, foot] of [
@@ -512,47 +518,67 @@ export function createRim(build: Build) {
 		'valve seat',
 		scene,
 		[
-			[0.0045, -0.0028],
+			[STEM - 0.0002, -0.0028],
 			[0.0072, -0.0028],
 			[0.0084, -0.0012],
 			[0.0084, 0.002]
 		],
 		{ segments: 24 }
 	);
-	const valveStem = revolve('valve stem', scene, thread(0.0038, -0.0215, -0.0068, 0.0008), { segments: 24 });
-	[valveSeat.material, valveNut.material, valveStem.material, valveCap.material] = [
+	// The stem is threaded from the seat to its end, which is inside the cap: through the nut, up
+	// to the cap's foot, and on. Its end is turned down about the mouth the air goes in at, and the
+	// pin of the valve's core stands in the mouth.
+	const STEM_END = -0.031;
+	const stemProfile: ProfilePoint[] = [
+		[0, STEM_END + 0.0005],
+		[0.0006, STEM_END + 0.0005],
+		[0.0006, STEM_END + 0.003],
+		[0.0017, STEM_END + 0.003],
+		[0.0017, STEM_END],
+		[0.003, STEM_END],
+		...thread(STEM, STEM_END + 0.0007, -0.0215, STEM_PITCH),
+		...thread(STEM, -0.0215, -0.0068, STEM_PITCH),
+		...thread(STEM, -0.0068, -0.0028, STEM_PITCH),
+		// Through the barrel to the head, which is domed, and bored for the air to go in by.
+		[STEM, THROUGH + WASHER],
+		[HEAD, THROUGH + WASHER],
+		[HEAD, THROUGH + WASHER + 0.0009],
+		[HEAD - 0.0006, THROUGH + WASHER + 0.0017],
+		[0.0025, THROUGH + WASHER + 0.0023],
+		[0.0017, THROUGH + WASHER + 0.0019],
+		[0.0017, THROUGH - 0.003],
+		[0, THROUGH - 0.003]
+	];
+	const valveStem = revolve('valve stem', scene, stemProfile, { segments: 24 });
+	const valveWasher = revolve(
+		'valve washer',
+		scene,
+		[
+			[HEAD, THROUGH - 0.0003],
+			[HEAD + 0.0005, THROUGH + WASHER / 2],
+			[HEAD, THROUGH + WASHER]
+		],
+		{ segments: 24 }
+	);
+	[valveSeat.material, valveWasher.material, valveNut.material, valveStem.material, valveCap.material] = [
+		finish.rubber,
 		finish.rubber,
 		finish.plated,
-		finish.stainless,
+		finishFor(build, 'stainless', lengthOf(stemProfile)),
 		finish.anodised
 	];
-	const valve = [valveSeat, valveNut, valveStem, valveCap];
-	for (const part of valve) {
-		part.rotation.y = Math.PI / 3;
+	const [LEAN, VALVE_AT] = [Math.PI / 3, Math.PI / 2 + TURN / 10];
+	for (const part of [valveSeat, valveWasher, valveNut, valveStem, valveCap]) {
+		part.rotation.y = LEAN;
 		part.position.set(0.2335, 0, -0.09);
 		part.bakeCurrentTransformIntoVertices();
-		part.rotation.z = Math.PI / 2 + TURN / 10;
+		part.rotation.z = VALVE_AT;
 	}
-
-	/**
-	 * A patch that lies on a face turned about the axle and looking in at it: `radius` from the
-	 * axle, from `back` to `front` along it, and `length` around it from the angle `from`. With it,
-	 * a sheet that covers it once, and the scale that lays a texture made from the sheet over it.
-	 */
-	const patch = (name: string, radius: number, [back, front]: number[], length: number, from: number, texels: number) => {
-		const turn = length / (TURN * radius);
-		const mesh = revolve(
-			name,
-			scene,
-			[
-				[radius, back],
-				[radius, front]
-			],
-			{ segments, turn, from }
-		);
-		const sheet = createSheet(texels, Math.round((texels * (back - front)) / length), () => length, back - front);
-		return { mesh, sheet, uScale: 1 / turn };
-	};
+	/** The way the stem points, out of the wheel. */
+	const stem = Vector3.TransformNormal(
+		Vector3.TransformNormal(Vector3.Backward(), Matrix.RotationY(LEAN)),
+		Matrix.RotationZ(VALVE_AT)
+	);
 
 	// Weights are stuck to the bore to balance the wheel with its tyre on: a strip of steel ones
 	// on foam tape, five grams each, bent to the bore between two pairs of spokes. Each says what
@@ -576,9 +602,12 @@ export function createRim(build: Build) {
 	);
 	weight.material = finish.plated;
 	const weighed = patch(
+		build,
 		'balance weight mark',
-		crown - PROUD,
-		[WEIGHT_BACK - WEIGHT_EDGE, WEIGHT_FRONT + WEIGHT_EDGE],
+		[
+			[crown - PROUD, WEIGHT_BACK - WEIGHT_EDGE],
+			[crown - PROUD, WEIGHT_FRONT + WEIGHT_EDGE]
+		],
 		(WEIGHT_LENGTH * crown) / BORE,
 		0,
 		quality.textureSize / 8
@@ -621,7 +650,17 @@ export function createRim(build: Build) {
 	// The maker's label, stuck in the bore between the next two pairs of spokes: what the rim is,
 	// what it may carry, and its number, which is also in the bars beside it.
 	const LABEL = [0.058, 0.026];
-	const labelled = patch('rim label', BORE - PROUD, [-0.022, -0.022 - LABEL[1]], LABEL[0], -Math.PI / 2 + TURN / 5 - LABEL[0] / BORE / 2, quality.textureSize / 2);
+	const labelled = patch(
+		build,
+		'rim label',
+		[
+			[BORE - PROUD, -0.022],
+			[BORE - PROUD, -0.022 - LABEL[1]]
+		],
+		LABEL[0],
+		-Math.PI / 2 + TURN / 5 - LABEL[0] / BORE / 2,
+		quality.textureSize / 2
+	);
 	const { context: label, width: labelWidth, height: labelHeight } = labelled.sheet;
 	label.fillStyle = 'rgb(20 20 22)';
 	label.fillRect(0, 0, labelWidth, labelHeight);
@@ -644,26 +683,27 @@ export function createRim(build: Build) {
 	printed.uScale = labelled.uScale;
 	labelled.mesh.material = material(scene, 'rim label', { colour: [1, 1, 1], picture: printed, metallic: 0, roughness: 0.5 });
 
-	const parts: AbstractMesh[] = [
-		barrel,
-		bore,
-		...around(spoke(1), 5, Math.PI / 2),
-		...around(spoke(-1), 5, Math.PI / 2),
-		hub,
-		axle,
-		axlePlug,
-		axleMark,
-		axleWasher,
-		axleNut,
-		axleStripe,
-		...nutParts,
-		engraved.band,
-		clip,
-		cap,
-		...valve,
-		...weights,
-		tape,
-		labelled.mesh
-	];
-	return parts;
+	return {
+		// The rim, and what is stuck or moulded to it. The valve's nut and its cap back off along its stem.
+		rim: [
+			piece([
+				barrel,
+				bore,
+				...around(spoke(1), 5, Math.PI / 2),
+				...around(spoke(-1), 5, Math.PI / 2),
+				hub,
+				hubMark,
+				valveSeat,
+				valveWasher,
+				valveStem,
+				...weights,
+				tape,
+				labelled.mesh
+			]),
+			piece([valveNut], stem.scale(0.04)),
+			piece([valveCap], stem.scale(0.065))
+		],
+		// The nut that holds the wheel on. Its clip is sprung out of it, and its cap pressed out after.
+		lock: [piece([...nutParts, engraved.band]), piece([clip], along(-0.06)), piece([cap, capSkirt], along(-0.105))]
+	};
 }

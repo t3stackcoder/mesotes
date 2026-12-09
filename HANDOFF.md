@@ -4,9 +4,10 @@ This is where the wheel stands and what is left to do on it. It is written for w
 
 ## What it is and how to see it
 
-A procedural race wheel (carbon rim, track tyre, drilled disc, six-piston caliper and its brake line, machined upright), drawn with Babylon.js 9.39 on WebGPU only. It exists to test the helpers in `apps/web/src/lib/webgpu`.
+A procedural race wheel (carbon rim, track tyre, drilled disc, six-piston caliper and its brake line, machined upright, and the stub axle it turns on), drawn with Babylon.js 9.39 on WebGPU only. It exists to test the helpers in `apps/web/src/lib/webgpu`.
 
 - The page is `apps/web/src/routes/wheel`. Run `pnpm dev` in `apps/web` and open `/wheel` in a browser that has WebGPU. A loading screen names each step while the wheel is built. Then the camera goes once round the wheel every 24 seconds, until the visitor takes hold of it.
+- A toolbar in the upper right corner of the scene has one slider, "Exploded view". At 0 the wheel is whole. As it is moved, the wheel comes apart along its axle into every part that unbolts.
 - The landing page links to it from the last of its sections on what a visitor gets (`#detail`).
 - A dev server that was running while Babylon was upgraded from 9.38.1 to 9.39.0 fails with `createMultipleRenderTarget is not a function`: its dependency cache holds both versions. Restart it.
 
@@ -33,6 +34,14 @@ Four passes are committed on `main`: the first version (`f5aed5d`), a second tha
 
 - It changed, in `apps/web/src/routes/wheel`: `caliper.ts`, `parts.ts`, `upright.ts`.
 - Changed: this file.
+
+**A seventh pass is on `main` too**, in the commit after `2e3f669`. It did what `EXPLODED-VIEW-PLAN.md` asks for: a slider that takes the wheel apart, and a real hub and stub axle for it to come apart from. That file is at the root of the owner's working copy and is not in the repository.
+
+- The seventh pass changed, in `apps/web/src/lib/webgpu`: `effects.ts`, `geometry.ts`.
+- In `apps/web/src/routes/wheel`: `+page.svelte`, `brake.ts`, `caliper.ts`, `disc.ts`, `line.ts`, `parts.ts`, `rim.ts`, `stage.ts`, `tyre.ts`, `upright.ts`, `wheel.ts`.
+- New: `axle.ts`, in `apps/web/src/routes/wheel`.
+- Changed: this file, and `.gitignore`.
+- The plan asks that pictures of every new part be kept for the owner to judge the work by. They are in `exploded-view-pairs`, at the root of the working copy, and are not in the repository: 260 MB of stills, which `.gitignore` keeps out at the owner's word. What is in that folder is under "What passed on the last run".
 
 ### What the second pass did
 
@@ -148,7 +157,88 @@ The report names four changes, in the order of what each would gain, and gives a
 - **`lockNut` is now the axle's nut alone**, which was not marked and is as it was. `buttonScrew` is gone, since nothing used it.
 - **`threadedEnd` is a `fastener`**, where it was a turned profile, so that its end can have a socket.
 
+### What the seventh pass did
+
+The owner asked for an exploded view, and for the axle the wheel never had: its hub was a nut on the end of nothing, and the upright had no bore for one. The plan set a bar for every part the view would show, and held to one thing throughout: at slider 0 the picture is the one drawn before. How far that held is under "What can be seen".
+
+**The slider** (`+page.svelte`). A toolbar pinned in the upper right corner of the scene, with one tool: a range input in a label, "Exploded view", from 0 to 1 in steps of 0.01. To a screen reader it says "Assembled", or "40% apart". `showWheel` now resolves with `{ explode, dispose }`, where it resolved with a function.
+
+**Pieces and moves** (`parts.ts`, `wheel.ts`, `brake.ts`).
+
+- **Every builder returns pieces, where it returned meshes.** A piece is the meshes that stay together, and the moves they go by. A move is a way to go, in the frame the piece was built in, over a stretch of the slider, and it eases in and out of its stretch.
+- **There are five stretches, in the order a wheel is taken apart in.** The plan had two, and with two the caliper lifted off the disc while the barrel was still round it.
+  - From 0 to 0.3 the rim goes forward off the hub, and everything behind it backs 0.2 m out of the barrel together (`CLEAR`). The caliper cannot lift inside the barrel.
+  - From 0.2 to 0.3 the caliper's two bolts back out of the upright's ears.
+  - From 0.28 to 0.45 the caliper lifts 0.21 m off the disc, straight out from the axle, and its hose goes with it.
+  - From 0.4 to 0.7 the groups part along the axle, each to its station.
+  - From 0.6 to 1 each group opens into its parts. In the caliper the pad pins are drawn first, the springs come out through the windows after them, and the pads go last.
+- **The stations are one table** in `wheel.ts`: how far along the axle each group stands at slider 1. The nut that holds the wheel on is 0.44 m before the wheel and the rim 0.3. Behind it, the bell is at 0.26, the disc and the caliper at 0.3, the axle at 0.47, and the upright at 0.65, with the bearings and the axle's nut. The tyre stays on its footprint.
+- **`explode` in `wheel.ts`** sets every mesh from where it rests, and says how far the wheel then reaches along the axle, before it and behind.
+
+**The camera and the shadows** (`stage.ts`, `effects.ts`).
+
+- The camera keeps the middle of the wheel's reach in the middle of the frame. It stands back by as much as the wheel has grown since the slider last moved, so a visitor who has come closer stays closer. Apart, the wheel is longest seen from beside it, and `spanOf` fits its length to the frame's width and its height to the frame's height.
+- The shadow maps are still drawn once. `createEffects` now returns `{ remove, redrawShadows }`, and `stage.ts` has them drawn once more each time the slider moves. It also widens each lamp's range by 0.55 of how far the parts have gone, which fits the maps to the parts where they now are.
+
+**The axle** (`axle.ts`). What the wheel, the bell and the upright share with it is there: where each sits along the axle, and how far from it.
+
+- **One forging**, from its nose to its tail. It is blacked where it was turned, and bright where it was ground after: the journals, the bell's pilot and the land the seal's lip runs on. A groove is turned at every shoulder and where a thread runs out, and the edge of every step is broken. It is hollow, with a plug in each end.
+- **A drive flange** with five pegs pressed into it, each up to a collar on a faced seat. Between the pegs the flange is scalloped, and a mill's passes show round its edge. Its back is etched with its maker, part number, steel, heat and serial number, and with a square code, and has an inspector's dot of paint.
+- **Each end says its thread and its nut's torque**: the nose pale on black, the tail dark on bright steel.
+- **Two bearings**, a matched pair set back to back: ground races, a rubber seal at each face, the maker's marks etched on the outer race and moulded in the seal, and a "V" etched across the outsides of both, as a pair is marked.
+- **Two spacers** between them, one on the axle and one in the upright, each etched with its length.
+- **A lip seal** in the upright's front wall: a pressed case, a rubber lip, and the coiled spring that draws it onto the axle. Its size is moulded in its face.
+- **On the tail, a lock nut on a hardened washer**, with a stripe of lacquer from the axle's end over the nut onto the washer.
+
+**The halves that were hidden.** A part that comes off shows what it sat on, and what was inside it.
+
+- **The kit** (`parts.ts`). A bolt or a screw has a shank: a thread in relief, its run-out and a plain grip (`underHead`). A nut is threaded right through, with both mouths countersunk. A washer has a hole. `spotFace` has the hole its face is round, tapped where it is tapped. `capNut` is a nut closed over the end of a stem.
+- **`drilled`** (`geometry.ts`) turns a profile as `revolve` does, and drills a row of round holes in any of its sides. Each hole has a wall, a floor unless it goes through, and a countersink, and is darker inside for a material made with `openness`. `sweep` can close its ends.
+- **`turnedPart`** (`parts.ts`) is a part turned in one piece and left in more than one finish, as the axle is: each stretch of its skin has a surface from `SURFACES`, and the tool's lines end where the tool did.
+- **`written`** (`parts.ts`) lays a band of writing on any side of a turned part's profile, sunk or standing. `stamped` could only write on a flat face that looks up the axis, and is now `written` for such a face of a metal part. `etched` is `written` for any straight side of one.
+- **`patch` and `squareCode`** came to `parts.ts` from the rim and the upright, since the caliper and the axle use them too. `patch` now lays its sheet on any band of a profile, where the rim's own could only face in at the axle.
+- **The rim** (`rim.ts`). The hub the spokes grow from sits on the axle's journal. Its back clamps the bell's crown to the flange, has five sockets for the pegs, and is etched round with what it is. The nut that holds the wheel on has an inside: a bore that its cap is pressed into, a shoulder over the end of the axle's nose, its thread, and the foot it is tightened down on. The cap is a cup pressed from sheet, with a skirt sprung into that bore. The valve goes square through the side of the well: inside the tyre it has a head on a rubber washer, its stem is threaded to its end, and its cap is blind and tapped.
+- **The disc** (`disc.ts`). Between the two plates are 48 vanes, each with round ends and a fillet into each plate, dark and rough as they were cast. The ring's inner edge is the same, with its corners broken. The bell's crown sits on the pilot and has five holes for the pegs, each countersunk at the back for a peg's collar. Its ten screws have shanks, and go through holes in the brim into the ring.
+- **The caliper** (`caliper.ts`). Each bore has a piston that stands out of the wall to meet the pad: a steel nose with a sunk face, vents across its rim, and a rubber boot. A pad is a lining moulded on a steel plate, with a shim of stainless sheet on its back. The lining has chamfered ends, a slot and a wear groove. The plate has a tab at each end, two eyes for the pins, and its maker's print. Under each pin is a spring of two riveted leaves. Each pin is a bolt right across the windows. Each cap has its thread, and the crown under it is faced and tapped. A bleed screw has its thread and its seat, and each port is tapped. The back of each lug is faced for the upright's ear and tapped.
+- **The brake line** (`line.ts`). The banjo's eye has its hole, and so has each copper seal. The banjo bolt is drilled up its end. The caliper's crown is tapped for it. The union's body has a cone at each end about the hole the fluid goes through, and the bracket is punched for its screw and for the union.
+- **The upright** (`upright.ts`). The housing is bored from the back for the bearings, as far as a shoulder, and on through its front wall for the seal. The ring that holds the bearings in has a spigot that goes down the bore to the rear bearing's outer race. Its six screws have their holes, tapped, in a face on the housing's back. Each ear has a hole for the caliper's bolt and is faced bare on both sides. Each joint's pin stands out of the arm through its washer.
+- **The tyre** (`tyre.ts`). It has an inside: both beads, and a liner of butyl in the fine lines a bladder leaves, with the maker's label stuck to it.
+- **A stripe of lacquer is cut where it crosses from one part to the next**, and each length stays on its own part when they come apart.
+
+**What the bar sent back.** Step 5 of the plan set every new or newly shown part beside its nearest equal on the wheel, at slider 1, from 7.5 to 30 cm, at ultra, medium and low detail: 46 views at each. Three faults came back, and were mended.
+
+- **The faced back of the caliper's lower lug was bitten by the fillet of the housing beside it**, which left a crescent of face with a ragged tip. The casting is now dished clear of the face (`DISH` in `caliper.ts`): a hollow that rises as the square of how far out it is, so it has no edge for the mesher to lose. A sharp cut was tried first, and left a sliver a millimetre wide at the crescent's tip.
+- **The back of a pad's shim was a blank bright sheet.** It is etched with what it is, and rubbed dark in a ring where each piston's rim has borne on it, broken at the rim's vents. The outer pad is the inner one turned about, so its shim's back is a patch of its own with the rings the other way round.
+- **Ground steel showed a woven pattern up close**, on the bearings most. The pattern came from the depth of the finish's lines, not from how they scatter light: `SURFACES.ground` has them at 0.06 of a texel, where it had 0.2.
+
+**Where it left the plan.** Each of these was chosen, and none was asked for.
+
+- The plan had two stretches of the slider, and there are five. It had `wheel.ts` and `brake.ts` each add stations, and a `reach` beside `explode`: the stations are one table in `wheel.ts`, and `explode` returns the reach.
+- The plan allowed three changes to the picture at slider 0. There are more: see "What can be seen".
+- **The axle's nose has no groove and no cross-hole for the nut's clip**, which the plan asked for so that the clip locks onto something. As it was drawn before this pass, the clip lies in the nut's recess 10 mm ahead of the end of the nose. To reach the nose it would have to move, and the assembled picture with it.
+- The plugs in the axle's ends are discs in its mouths, with no threaded body. They stay in.
+- The seal's seat in the upright is a bore with a lip half a millimetre high for the seal to stop against, where the plan had a groove. The seat for the bearings' ring lies over a sinking in the solid that widens to the chamfer round the housing's back, and the ring overhangs that chamfer by 2 mm.
+- A pad's lining is 2 mm thinner than it was, and the pistons stand 2.2 mm out of the wall, to make room for the plate and the shim.
+- The hose lifts 22 mm off the caliper's crown when its group opens, so that the lower seal and the crown's face can be seen. A hose would not stretch so.
+
 ### What passed on the last run
+
+After the seventh pass:
+
+- `pnpm check` and `pnpm build` in `apps/web`, after the final change. No unused import or local in the wheel's folder, by `tsc --noUnusedLocals`.
+- `pnpm test:e2e`, the whole suite against the Docker stack rebuilt from the final working tree: 76 passed and 1 failed. The failure is the landing page's budget, as before (see below). No automated test draws the wheel or moves the slider. The suite also ran before the last change, which pointed the rim and the upright's plate at the kit's `patch` and `squareCode`, with the same result.
+- **The slider by keyboard**, in headless Chrome. It is the seventh stop of the Tab key, and shows a focus ring 3 px wide. An arrow key moves it by 0.01 and Page Up by 0.1, Home and End take it to 0 and 1, and the parts move at each. It is 160 px by 44.
+- **axe**, on the page with the wheel drawn, assembled and apart, by its A, AA, AAA and best-practice rules: no violations, and 44 rules passed.
+- **By eye**, in headless Chrome on the 4060 at ultra detail, in still pictures of 1440×900. All of them are kept in `exploded-view-pairs`, in the folders named here.
+  - Slider 0: the ten views round the wheel, before the pass (`assembled/before`) and after it (`assembled/after`). `assembled/differs` is the second set with every pixel that differs by over 40 of 255 painted magenta.
+  - Slider 0.25, 0.5, 0.75 and 1 (`apart`): from the opening view, from in front, from behind, from each side, from above and from a quarter behind. The parts come off in their order, their shadows go with them, and the camera stands back far enough to hold them all.
+  - Slider 1, from 7.5 to 30 cm (`ultra`): 46 views, one of every new or newly shown part and of the equals it is judged beside. The sheets in `sheets` set each group side by side. A is the axle beside the nut that holds the wheel on and the upright. B is the bearings, the spacers, the seal and the axle's nut. C is every fastener, beside one of the caliper's bolts. D is every seat. E is the pads, the pistons and the springs. F is the inside of the tyre, beside its sidewall. G is the disc and the bell, H the upright's bore beside its outside, and I and J the valve's head and the hub.
+  - The same 46 with the wheel built as the medium tier builds it (`medium`) and as the low tier does (`low`).
+- **Slider 0 against the commit before the pass** (`2e3f669`), over the ten views. On average a channel differs by 0.13 to 0.49 of 255, where two loads of that commit differ by 0.14 to 0.30. But 0 to 1817 pixels of a view differ by over 40, where 0 to 3 do between two loads. So the assembled picture is not within what two loads differ by, which the plan asked for. What differs is listed under "What can be seen".
+- **Frame time** at ultra detail on the 4060, in headless Chrome, with the tuner settled. Whole, a frame every 10.2 to 11.9 ms, 3.4 to 4.0 of it on the GPU. Apart, every 9.4 to 10.0 ms, and 3.3 to 3.8.
+- **Dragging the slider** from end to end and back, five seconds each way, with the tuner as a visitor has it: three runs, and the tuner held ultra detail in each. While it is dragged a frame comes every 16.5 to 19.7 ms, of which the GPU takes 4.4 to 6.1. The tuner steps down at 20 ms held for two seconds, so the margin is thin. After the plan's fourth step, and before its fifth, it held at high, medium and low detail too. Those three were not tried again.
+- **The first picture**, on the dev server, three loads after the pass, three before it and three after, taken in turn: 11.9, 12.3 and 11.8 seconds, then 9.3, 8.9 and 9.7, then 11.5, 11.4 and 11.8. It comes about 2.5 seconds later. The builders are 1.65 seconds of that. The caliper takes 2.1 to 2.4 seconds where it took 1.1 to 1.4, the tyre 1.1 to 1.4 where it took 0.8 to 1.0, the rim 0.3 where it took 0.18, and the axle, which is new, 0.2 to 0.3. The rest was not split up: there are 30 more materials, and each needs its shaders and pipelines. Only the difference is to be relied on, since every time here depends on what else the machine was doing (see the fourth pass).
+- **What a frame draws** at ultra detail, counted before the pass and after. Meshes: 294, where there were 215. Draws a frame: 155, where there were 107. Vertices: 764,189, where there were 392,300. Triangles: 1,014,052, where there were 515,908. Materials: 75, where there were 45. Textures: 132, where there were 75. They are the same whole and apart: a part that cannot be seen while the wheel is whole is drawn all the same.
 
 After the sixth change:
 
@@ -220,7 +310,7 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 
 ### What can be seen
 
-1. **The first picture takes 0.6 seconds longer than before this pass**: about 4 seconds at the machine's best, and 8 to 10 at its worst. The caliper's casting is still the costliest step.
+1. **The first picture comes about 2.5 seconds later than before the seventh pass**, which is on top of the 0.6 that the fourth added. The caliper is still the costliest step, and now takes 2.1 to 2.4 seconds. The plan left this cost for the owner to weigh. They have been told the figure, and have not said. A part that cannot be seen while the wheel is whole is built and drawn all the same, so a wheel that is never taken apart pays for it too.
 2. **Very close, the twelve points of a lock nut show lines in the shape of a star round its chamfer.** A visitor comes no nearer than shows it.
 3. **A machine with a fast GPU starts a level low** and climbs in its first seconds: the 4060 starts at high detail and is at ultra within 12 seconds. Its parts are still built at the probe's tier, so nothing is lost once it has climbed. A start that is too low is drawn smoothly while one that is too high is not.
 4. **What a second scene could use is still in the wheel's folder**: the fasteners, the seven finishes and the marks (`parts.ts`), and the loop that asks for shaders one part at a time (`stage.ts`). The owner means Mesotes to be a framework, and asked what the helpers can build. None of these was asked to be moved.
@@ -230,14 +320,33 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 8. **The weave of a spoke's foot and the weave of the barrel meet at an angle** along the foot's edge. They are two parts with two layups, as they were. The report asked that the fibre follow the turn, and it does, up to that edge.
 9. **Views from behind are a little darker** than before the fifth pass, since the card there is a third as wide. Nothing was added to make up for it.
 10. **The upright's three arms end where the car's suspension and steering would begin, and each joint's nut holds nothing.** Its stud stands on the arm's face and stops there: the arm's end is solid, and no joint is modelled. The stud also runs along the axle, which no suspension joint does, so a real joint would mean reshaping the arms' ends. The owner asked what the nuts do, was told this, and chose to leave them.
+11. **At slider 0 the picture is not quite the one drawn before the seventh pass.** The plan allowed three changes: the front of the upright's housing is 6 mm further back, the bearings' ring shows its spigot from behind, and the bell's screws are turned 2°. There are these as well, each small, and each can be found in `exploded-view-pairs/assembled`:
+    - Vanes show through the disc's holes and between its plates, where there was nothing.
+    - The inner edge of the disc's back plate is dark and grained.
+    - Through the caliper's windows, the pads' eyes and the forked ends of the springs show, and so does the gap of 2.2 mm between a pad and the wall, where a piston now stands.
+    - The lobes of the axle's flange show from behind.
+    - The casting is dished beside its lower lug, which is 186 pixels of one view.
+12. **Apart, a visitor's camera can go in among the parts.** It comes no nearer than 0.45 m to its target, as before, but its target is now the middle of the spread, which is on the axle between the bell and the disc, and the parts stand along the axle for 0.84 m each way from there. The caliper lifts out to where the camera turns, and the camera passes within centimetres of it. From straight behind, the camera at its nearest is inside the upright, which is then not drawn. The plan scales the camera's distance and its furthest limit with the spread and leaves its nearest alone, and so does the code. A visitor who could not come this near could not look closely at any part either. Which it should be is the owner's to choose. It has been put to them, and they have not said.
+13. **While the slider is dragged, a frame comes every 16.5 to 19.7 ms on the 4060 at ultra detail**, and the tuner steps down at 20. Every move of the slider redraws both shadow maps. A slower GPU was not tried at the end of the pass: its tuner may step down during a drag.
+14. **The lines of a turned finish shimmer into a weave from about 0.15 m**, on the axle's spacers as on the nut that holds the wheel on, which is older. They are 0.2 mm apart. Ground steel did the same and worse, until its lines were made shallower. A turned part's lines are as deep as they were.
+15. **The caliper's casting, from close.** The boss of each port has a ragged skirt at every tier, as it had before this pass, and it can be seen with the wheel whole. The casting's fillets show their facets in what they mirror. A few small facets are left where the dish beside the lower lug meets the fillet.
+16. **The pads.** The edges of a pad's plate are sharp, where the bar asks that an edge be broken. Its end tabs bear on nothing: the casting has no walls for them. The pins go through the walls of the windows, which have no holes for them. The rings rubbed on a shim's back are even and clean, and read as drawn more than as worn.
+17. **Smaller things the bar would send back.** The banjo bolt is drilled up its end, and has no hole across it for the fluid to come in by. The valve's nut is the kit's plain `nut`, with nothing written on it. The hose's nut leaves the union about 10° off the union's axis, since the hose goes with the caliper, which lifts straight out from the axle. Ground steel blooms brightly under the key lamp.
 
 ### Found, and not the wheel's
 
-- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,794 bytes of script against a budget of 46,080. The last commit sent 46,801, so it failed before this pass. With the landing page's new section it is sent 46,815, and after the fifth pass, which did not touch that page, 46,812 on one run and 46,814 on the next. The section's scene was first written with two loops and sent 46,954, so its spokes and bars are written out as markup.
+- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,794 bytes of script against a budget of 46,080. The last commit sent 46,801, so it failed before this pass. With the landing page's new section it is sent 46,815, and after the fifth pass, which did not touch that page, 46,812 on one run and 46,814 on the next. After the seventh, which did not touch it either, 46,812 on both of two runs. The section's scene was first written with two loops and sent 46,954, so its spokes and bars are written out as markup.
 - `README.md` says of the helpers that "No page of the site uses it yet", three paragraphs above its account of the wheel.
 
 ### Not checked
 
+- **The owner has not said how the seventh pass looks.** They were given the page to look at, and asked for the pass to be committed. The plan says the bar is judged by eye, and first by the agent's. Every judgement in this file's account of that pass is the agent's, on still pictures. The pictures are in `exploded-view-pairs` so that the owner can judge the same things.
+- The seventh pass was looked at on the 4060 only, in headless Chrome, and in stills. Nobody has watched the slider move in a window, and the Radeon was not used. What the hidden parts cost a frame on the Radeon, which holds high detail with less to spare, was not measured.
+- With the wheel apart, a visitor can bring the camera nearer to the caliper, the upright, the bell, the disc and the axle than the stills of step 5 were taken from. Those parts were not judged from there. One still from each of seven sides was taken with the camera at its nearest, and looked at for faults and not against the bar.
+- The frame time before the pass was not taken in turn with the frame time after it. Whole, the GPU takes 3.4 to 4.0 ms a frame on the 4060, where the fourth pass measured 3.6 to 4.4.
+- The medium and low tiers were looked at with the wheel apart, in the 46 views. They were not looked at whole at the end of the pass, nor at the slider's other stops.
+- The slider was not tried by touch, nor with a screen reader: its name and its value's text were read from the page by a script.
+- `drilled` and the other changes to `geometry.ts` have no automated test, as that file has none. They were looked at on the wheel.
 - **The sixth change.** The owner looked at it in their own Chrome, on the local Docker stack rebuilt from the working tree, and said the nuts look great. The agent looked at it on the 4060 only, at the tier the probe gives it. `pnpm test:e2e` was not run after it: no test draws the wheel. What its three new marks cost in time to the first picture was not measured.
 - **The owner has not looked at the fifth pass.** Its checks were made by the agent that did the work, on still pictures. The report asks that the wheel be turned slowly from 315° through 0°, and that the highlight be watched as it crosses the disc. Stills at steps of 15° to 25° stand in for both.
 - The fifth pass was looked at on the 4060 only. The Radeon was not used.
@@ -247,8 +356,6 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 - Nothing was traced with a slow machine and the old and the new loading taken in turn. The half-speed figures above were taken as the machine happened to slow down.
 - The 4060's figures are from one or three loads each.
 - `geometry.ts` has no automated test. Its changes were looked at on the wheel.
-- axe was not run on the page with the wheel on it. Nothing on the page outside the canvas changed.
-
 ## What will catch you out
 
 - **Babylon's `RawTexture` clamps at its edges by default.** `dataTexture` in `textures.ts` sets it to tile. A texture that must not tile has to be set back, as the centre cap's and the floor's are.
@@ -261,7 +368,17 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 - **Fasteners are built about the z axis, standing on z = 0** (`parts.ts`), then turned with `aim` or a rotation and moved. A ring of one may be at radius 0, to close it.
 - **A sculpted part's texture coordinates are laid over it as over a box** (`tile` in `sculpt.ts`), which suits a finish that runs no one way. Where two sides of the box meet, the pattern doesn't.
 - **The floor takes little from the room** (`environmentIntensity` 0.15, in `stage.ts`). A floor that mirrored the softboxes as the wheel does would be grey to the horizon.
-- **Shadow maps are drawn once**, when the first whole frame is on stage (`effects.ts`). Anything that is made to move under the lamps will leave its shadow behind until its map's `refreshRate` is set back.
+- **Shadow maps are drawn once**, when the first whole frame is on stage (`effects.ts`), and once more each time the slider moves (`redrawShadows`). Anything else that is made to move under the lamps must ask for that too, or it will leave its shadow behind.
+- **A part that is not in a piece stays where it was built** when the wheel comes apart, and casts no shadow: `wheel.ts` gathers its meshes from the pieces. A mark, a stripe of lacquer or a faced seat is a mesh of its own, and goes in the piece of the part it is on.
+- **A piece's moves are in the frame it was built in.** Every such frame is turned about the axle and no other way, which is how `explode` in `wheel.ts` can say how far the wheel reaches along the axle from the moves alone. A piece under a node that leans would make that wrong.
+- **A piece that must wait for another has a later stretch of the slider.** The pad pins, the springs and the pads have stretches of their own inside the last one (`PINS`, `SPRINGS`, `PADS` in `caliper.ts`).
+- **`explode` in `stage.ts` moves the camera by how much the spread has grown since it was last called**, not to a distance worked out afresh. That keeps a visitor's own zoom, and undoes itself on the way back.
+- **A hole smaller than a cell is not sculpted.** The solid has a wider well where the hole is, and a faced seat is laid over the well, with the hole's own wall and thread: `spotFace` over the `WELLS` in `caliper.ts` and over the ears in `upright.ts`, and a `drilled` ring over the sinking in the back of the upright's housing.
+- **Where a fillet would come down on a face that must stay flat, hollow the solid smoothly clear of the face** (`DISH` in `caliper.ts`). A sharp cut there leaves a sliver finer than a cell, which comes out ragged.
+- **The lines of a finish glitter into a weave from close when they are deep.** `SURFACES.ground` in `parts.ts` has them at 0.06 of a texel for that reason.
+- **A material made with `openness` is black on a mesh that has no second texture coordinates.** Give one only to a mesh that says how open each vertex is, as `drilled` does down its holes.
+- **The pad before the disc is the one behind it, turned about**: each of its meshes is an instance. The back of its shim is not, since the pistons differ from one end of the caliper to the other, and the rings they rub must lie the other way round.
+- **`pnpm test:e2e` rebuilds the Docker stack from the working tree** before it runs, and one of its tests stops Redis and restarts the API. It takes about ten minutes.
 - **Don't give the shadows a `normalBias`.** Every hard edge has two vertices with two normals, and the bias pulls them apart.
 - **A sculpted feature smaller than about one cell comes out ragged**, and so does a land narrower than a cell between two edges. Cell sizes are in `quality.ts`. The upright's chamfers are 4.5 mm for that reason. The caliper and the line's fittings are cut at a fraction of the tier's cell, so theirs can be smaller.
 - **A fillet from `join` swells every face within its reach**, flat ones too. A machined part is better made as levels: outlines filleted in plan, each cut to its height with `chamfer`, and the levels joined sharply with `Math.min`, as the upright is.
@@ -279,7 +396,7 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 - **What lies on a surface stands 0.04 mm proud of it** (`PROUD` in `parts.ts`): marks, labels, tape.
 - **A gsap tween killed while it is paused runs again when it is unpaused.** `stage.ts` forgets the camera's tween when it kills it.
 - **The site's Tailwind theme has no `white` or `black`.** The loading screen's colours are its own, in the page's style block.
-- **Playwright's own Chromium has no GPU.** To see the wheel from a script, launch system Chrome (`channel: 'chrome'`), headless. It draws on the Radeon, and on the 4060 when it is started with `--force_high_performance_gpu`. Two such browsers drawing at once share the GPU, and each one's tuner then measures the other. A visitor comes no nearer than 0.45 m from the wheel's centre, and cannot move the camera's target, so a closer look at a part means setting `camera.lowerRadiusLimit` and `camera.target` from the script. Dragging turns the camera about 0.01 radians a pixel: from the opening view, 246 pixels to the right is straight behind and 68 to the left is straight in front.
+- **Playwright's own Chromium has no GPU.** To see the wheel from a script, launch system Chrome (`channel: 'chrome'`), headless. It draws on the Radeon, and on the 4060 when it is started with `--force_high_performance_gpu`. Two such browsers drawing at once share the GPU, and each one's tuner then measures the other. A visitor comes no nearer than 0.45 m from the wheel's centre, and cannot move the camera's target, so a closer look at a part means setting `camera.lowerRadiusLimit` and `camera.target` from the script. With the wheel apart the target is the middle of the spread (see "What can be seen"). A script moves the slider by setting the input's `value` and sending it an `input` event. Dragging turns the camera about 0.01 radians a pixel: from the opening view, 246 pixels to the right is straight behind and 68 to the left is straight in front.
 - **The axle is not one tyre's radius above the floor.** It is at `AXLE_HEIGHT` (`tyre.ts`), 3 mm lower. `TYRE_RADIUS` is the tyre where nothing presses on it.
 - **The footprint is built into the tyre where it stands**, at the bottom of the tread and of both sidewalls, and the floor's shade is a picture made once. A wheel that is made to turn will carry its flat round with it. Turn the rim and what it holds, and leave the tyre's vertices where they are, or work the flat out in the shader.
 - **The floor's shade is worked out from `outlineAt`** (`tyre.ts`), which reads the tyre's section. A tyre of another section is shaded to suit. One that is moved off the middle of the floor is not: `shadeUnderTyre` takes the tyre to stand over the middle of its picture.

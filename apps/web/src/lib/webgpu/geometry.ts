@@ -91,26 +91,12 @@ export function meshFrom(
 }
 
 /**
- * Turns a profile about the z axis into a surface: a tyre, a rim, a disc, a nut.
- *
- * The surface faces the right-hand side of the profile, for someone walking it with the axis
- * pointing up and the radius to their right, so a solid is drawn counter-clockwise. Corners sharper
- * than 30 degrees stay sharp, and the rest are smooth.
- *
- * `segments` is the divisions of a full turn. `turn` is the part of a turn to sweep, from the
- * angle `from` (in radians). A part turn of a closed, convex profile is capped at both ends, and
- * one of an open profile is a patch with nothing behind it.
- *
- * Texture coordinates run once around the turn in u, and 0 to 1 along the profile in v.
+ * A profile, as the rows of vertices that turning it makes. A point at a hard corner makes two
+ * rows, one for the normal of each side, and `strips` pairs the rows that a band of triangles
+ * joins: one pair for each side of the profile. A row's `v` is how far along the profile it is,
+ * from 0 to 1.
  */
-export function revolve(
-	name: string,
-	scene: Scene,
-	profile: ProfilePoint[],
-	{ segments, turn = 1, from = 0 }: { segments: number; turn?: number; from?: number }
-) {
-	// The profile, as rows of vertices. A point at a hard corner makes two rows, one for the
-	// normal of each side, and `strips` pairs the rows that a band of triangles joins.
+function rowsOf(profile: ProfilePoint[]) {
 	const rows: { point: ProfilePoint; normal: ProfilePoint; v: number }[] = [];
 	const strips: [number, number][] = [];
 	const sides = profile.slice(1).map(([radius, along], index) => {
@@ -137,7 +123,29 @@ export function revolve(
 		rows.push({ point: profile[side + 1], normal: end, v: travelled / total });
 		strips.push([rows.length - 2, rows.length - 1]);
 	});
+	return { rows, strips, total };
+}
 
+/**
+ * Turns a profile about the z axis into a surface: a tyre, a rim, a disc, a nut.
+ *
+ * The surface faces the right-hand side of the profile, for someone walking it with the axis
+ * pointing up and the radius to their right, so a solid is drawn counter-clockwise. Corners sharper
+ * than 30 degrees stay sharp, and the rest are smooth.
+ *
+ * `segments` is the divisions of a full turn. `turn` is the part of a turn to sweep, from the
+ * angle `from` (in radians). A part turn of a closed, convex profile is capped at both ends, and
+ * one of an open profile is a patch with nothing behind it.
+ *
+ * Texture coordinates run once around the turn in u, and 0 to 1 along the profile in v.
+ */
+export function revolve(
+	name: string,
+	scene: Scene,
+	profile: ProfilePoint[],
+	{ segments, turn = 1, from = 0 }: { segments: number; turn?: number; from?: number }
+) {
+	const { rows, strips } = rowsOf(profile);
 	const steps = Math.max(Math.ceil(segments * turn), 1);
 	const positions: number[] = [];
 	const normals: number[] = [];
@@ -312,12 +320,12 @@ export type Station = {
 
 /**
  * Sweeps a rounded rectangle through a row of stations to make a bar, such as a spoke. Its ends
- * are left open, to be buried in the parts it joins. `rounding` is the corner radius as a fraction
- * of the shorter half-side.
+ * are left open, to be buried in the parts it joins, unless it is `capped`: then each is closed
+ * flat. `rounding` is the corner radius as a fraction of the shorter half-side.
  *
  * Texture coordinates run once around the section in u, and 0 to 1 along the bar in v.
  */
-export function sweep(name: string, scene: Scene, stations: Station[], rounding: number) {
+export function sweep(name: string, scene: Scene, stations: Station[], rounding: number, capped = false) {
 	const CORNER_STEPS = 4;
 	const positions: number[] = [];
 	const normals: number[] = [];
@@ -359,6 +367,263 @@ export function sweep(name: string, scene: Scene, stations: Station[], rounding:
 			indices.push(before + vertex, here + vertex + 1, before + vertex + 1);
 		}
 	});
+	if (capped) {
+		// A fan over each end, about its middle, which looks back along the bar.
+		for (const [station, beside] of [
+			[0, 1],
+			[stations.length - 1, stations.length - 2]
+		]) {
+			const { centre } = stations[station];
+			const outward = centre.subtract(stations[beside].centre).normalize();
+			const first = positions.length / 3;
+			for (let vertex = -1; vertex < ring - 1; vertex++) {
+				positions.push(...(vertex < 0 ? centre.asArray() : positions.slice((station * ring + vertex) * 3, (station * ring + vertex) * 3 + 3)));
+				outward.toArray(normals, normals.length);
+				stations[station].across.toArray(tangents, tangents.length);
+				tangents.push(1);
+				uvs.push(0.5, station ? 1 : 0);
+				if (vertex >= 0) indices.push(first, first + 1 + vertex, first + 1 + ((vertex + 1) % (ring - 1)));
+			}
+		}
+	}
 
 	return meshFrom(name, scene, positions, normals, uvs, indices, tangents);
+}
+
+/** A row of round holes drilled in one side of a turned part (see `drilled`). Lengths are in metres. */
+export type Holes = {
+	/** How many there are, at even steps around the axis. The first is at the angle `first`. */
+	count: number;
+	first?: number;
+	/** How far along the side from its first point their middles are: halfway, unless given. */
+	at?: number;
+	radius: number;
+	/** How deep a hole's wall goes. A hole of no depth is the far mouth of one drilled from the other side. */
+	depth: number;
+	/** A blind hole has a floor. */
+	floor?: boolean;
+	/** How far a hole's mouth is countersunk. */
+	sink?: number;
+};
+
+/**
+ * Turns a profile about the z axis as `revolve` does, and drills a row of round holes square
+ * into some of its sides: a flange with its bolt holes, or a hub with sockets in its back.
+ * `holes` says which sides, by number: side 0 is from the profile's first point to its second.
+ * A drilled side is flat to both its edges, and every hole in it has a wall. Each hole has a
+ * cell of its side to itself, and the cells share the vertices on their edges, so the side has
+ * no seams. Its edges are divided as the sides beside it are, so it meets them point for point.
+ *
+ * Texture coordinates are as `revolve` gives them, and down a hole v goes on at the same scale.
+ * A hole is darker inside: every vertex says how open it is, for a material made with `openness`.
+ */
+export function drilled(
+	name: string,
+	scene: Scene,
+	profile: ProfilePoint[],
+	holes: Record<number, Holes>,
+	segments: number
+) {
+	const TURN = 2 * Math.PI;
+	const HOLE_SIDES = 16;
+	const { rows, strips, total } = rowsOf(profile);
+	const [positions, normals, tangents, uvs, openness, indices]: number[][] = [[], [], [], [], [], []];
+	const vertex = (position: number[], normal: number[], tangent: number[], uv: number[], open: number) => {
+		positions.push(...position);
+		normals.push(...normal);
+		tangents.push(...tangent, 1);
+		uvs.push(...uv);
+		openness.push(open);
+		return positions.length / 3 - 1;
+	};
+
+	// The sides that are not drilled, as `revolve` turns them.
+	const plain = strips.filter((_, side) => !holes[side]);
+	const turned = [...new Set(plain.flat())];
+	for (let step = 0; step <= segments; step++) {
+		const angle = (step / segments) * TURN;
+		const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+		for (const row of turned) {
+			const { point, normal, v } = rows[row];
+			vertex([point[0] * cos, point[0] * sin, point[1]], [normal[0] * cos, normal[0] * sin, normal[1]], [-sin, cos, 0], [step / segments, v], 1);
+		}
+	}
+	for (let step = 0; step < segments; step++) {
+		const [here, next] = [step * turned.length, (step + 1) * turned.length];
+		for (const strip of plain) {
+			const [a, b] = strip.map((row) => turned.indexOf(row));
+			indices.push(here + a, next + a, next + b, here + a, next + b, here + b);
+		}
+	}
+
+	for (const [side, { count, first = 0, at, radius, depth, floor = false, sink = 0 }] of Object.entries(holes)) {
+		const [from, to] = [profile[Number(side)], profile[Number(side) + 1]];
+		const width = Math.hypot(to[0] - from[0], to[1] - from[1]);
+		/** The way the side runs, in the profile's plane. It faces across that. */
+		const [dr, da] = [(to[0] - from[0]) / width, (to[1] - from[1]) / width];
+		/** v at a distance along the side, or on down a hole. */
+		const before = rows[strips[Number(side)][0]].v;
+		const vAt = (far: number) => before + far / total;
+		const row = at ?? width / 2;
+		const [rowRadius, rowAlong] = [from[0] + row * dr, from[1] + row * da];
+		// A hole's cell reaches this far from its middle each way: past its mouth, and no more than
+		// half of the way on to either edge of the side.
+		const mouth = radius + sink;
+		const half = Math.min(1.5 * mouth, (mouth + row) / 2, (mouth + width - row) / 2);
+		/** The angle a cell spans either side of its hole. */
+		const spread = half / (rowRadius - half * Math.abs(dr));
+		/** A vertex of the side's own face, at an angle about the axis and a distance along the side. */
+		const onSide = (angle: number, far: number) => {
+			const [cos, sin, out] = [Math.cos(angle), Math.sin(angle), from[0] + far * dr];
+			return vertex([out * cos, out * sin, from[1] + far * da], [da * cos, da * sin, -dr], [-sin, cos, 0], [angle / TURN, vAt(far)], 1);
+		};
+
+		// The band the holes are in is a grid: along the side, a line at each edge of the holes'
+		// cells and one through their middles, and around it, the same three lines for each hole
+		// and then enough between two holes to follow the curve.
+		const lines = [row - half, row, row + half];
+		const pitch = TURN / count;
+		const between = Math.max(Math.ceil(((pitch - 2 * spread) / TURN) * segments), 1);
+		const around: number[] = [];
+		for (let hole = 0; hole < count; hole++) {
+			const middle = first + hole * pitch;
+			around.push(middle - spread, middle);
+			for (let step = 0; step < between; step++) around.push(middle + spread + (step * (pitch - 2 * spread)) / between);
+		}
+		// The seam has two columns, one for each end of the texture.
+		around.push(around[0] + TURN);
+		const grid = around.flatMap((angle) => lines.map((far) => onSide(angle, far)));
+		const gridAt = (column: number, line: number) => grid[column * lines.length + line];
+		for (let column = 0; column < around.length - 1; column++) {
+			// A hole's cell is filled in about its hole.
+			if (column % (2 + between) < 2) continue;
+			for (let line = 0; line < lines.length - 1; line++) {
+				const [a, b, c, d] = [gridAt(column, line), gridAt(column + 1, line), gridAt(column + 1, line + 1), gridAt(column, line + 1)];
+				indices.push(a, b, c, a, c, d);
+			}
+		}
+		// Each edge of the side is divided as a side that is not drilled is, from the first such
+		// angle the grid comes to. Between an edge and the grid is a band of triangles: each goes on
+		// along whichever of the two has the nearer point to go on to.
+		const start = Math.ceil((around[0] / TURN) * segments);
+		const steps = Array.from({ length: segments + 1 }, (_, step) => ((start + step) / segments) * TURN);
+		for (const far of [0, width]) {
+			const edge = { angles: steps, points: steps.map((angle) => onSide(angle, far)) };
+			const band = { angles: around, points: around.map((_, column) => gridAt(column, far ? 2 : 0)) };
+			// The row nearer the side's first point, and the one further from it.
+			const [near, beyond] = far ? [band, edge] : [edge, band];
+			let [here, there] = [0, 0];
+			while (here < near.points.length - 1 || there < beyond.points.length - 1) {
+				const onNear =
+					there === beyond.points.length - 1 ||
+					(here < near.points.length - 1 && near.angles[here + 1] <= beyond.angles[there + 1]);
+				if (onNear) {
+					indices.push(near.points[here], near.points[here + 1], beyond.points[there]);
+					here++;
+				} else {
+					indices.push(near.points[here], beyond.points[there + 1], beyond.points[there]);
+					there++;
+				}
+			}
+		}
+
+		/** The eight grid points around a cell's middle, in order about it: first the one a step on around the axis. */
+		const EDGE = [
+			[2, 1],
+			[2, 2],
+			[1, 2],
+			[0, 2],
+			[0, 1],
+			[0, 0],
+			[1, 0],
+			[2, 0]
+		];
+		// How much light reaches the foot of a hole's wall, and its floor: what comes in at its mouth.
+		const shut = depth > 0 ? radius / Math.hypot(radius, depth) : 1;
+		for (let hole = 0; hole < count; hole++) {
+			const middle = first + hole * pitch;
+			const [cos, sin] = [Math.cos(middle), Math.sin(middle)];
+			// The hole's own frame: around the axis, along the side, and out of the side's face.
+			const [round, run, out] = [
+				[-sin, cos, 0],
+				[dr * cos, dr * sin, da],
+				[da * cos, da * sin, -dr]
+			];
+			const centre = [rowRadius * cos, rowRadius * sin, rowAlong];
+			/**
+			 * A point this far from the hole's axis, at a step about it, and this far down the hole:
+			 * where it is, the way out from the hole's axis there, and the way on around it.
+			 */
+			const ringAt = (step: number, size: number, down: number) => {
+				const [x, y] = [Math.cos((step / HOLE_SIDES) * TURN), Math.sin((step / HOLE_SIDES) * TURN)];
+				const away = [0, 1, 2].map((axis) => x * round[axis] + y * run[axis]);
+				return {
+					at: centre.map((part, axis) => part + size * away[axis] - down * out[axis]),
+					away,
+					on: [0, 1, 2].map((axis) => -y * round[axis] + x * run[axis])
+				};
+			};
+			// The mouth, on the side's own face, which need not be flat: where a hole drilled square
+			// to it breaks it. An angle is kept beside the hole's own, so the texture does not wrap
+			// inside a cell.
+			const mouths = Array.from({ length: HOLE_SIDES }, (_, step) => {
+				const [x, y, z] = ringAt(step, mouth, 0).at;
+				const angle = Math.atan2(y, x) - middle;
+				return onSide(
+					middle + Math.atan2(Math.sin(angle), Math.cos(angle)),
+					row + (Math.hypot(x, y) - rowRadius) * dr + (z - rowAlong) * da
+				);
+			});
+			// The mouth is joined to the cell's edge by a fan from each edge point.
+			const edge = EDGE.map(([column, line]) => gridAt(hole * (2 + between) + column, line));
+			edge.forEach((corner, k) => {
+				for (const step of [2 * k - 1, 2 * k]) {
+					indices.push(corner, mouths[(step + HOLE_SIDES) % HOLE_SIDES], mouths[(step + 1) % HOLE_SIDES]);
+				}
+				indices.push(corner, mouths[(2 * k + 1) % HOLE_SIDES], edge[(k + 1) % 8]);
+			});
+
+			// Inside the hole: the countersink, a cone from the mouth down to the bore, then the
+			// bore's wall, and its floor. A wall is a band between two rings of as many points, each
+			// given by its size and how far down the hole it is. It leans back by `lean`.
+			const wall = (near: number[], far: number[], lean: number, open: number[]) => {
+				const start = positions.length / 3;
+				const level = Math.sqrt(1 - lean * lean);
+				for (let step = 0; step <= HOLE_SIDES; step++) {
+					[near, far].forEach(([size, down], end) => {
+						const ring = ringAt(step, size, down);
+						vertex(
+							// A ring at the mouth is on the side's own face.
+							down === 0 ? positions.slice(mouths[step % HOLE_SIDES] * 3, mouths[step % HOLE_SIDES] * 3 + 3) : ring.at,
+							ring.away.map((part, axis) => out[axis] * lean - part * level),
+							ring.on,
+							[step / HOLE_SIDES, vAt(row + size + down)],
+							open[end]
+						);
+					});
+					if (step === HOLE_SIDES) continue;
+					const here = start + step * 2;
+					indices.push(here, here + 2, here + 3, here, here + 3, here + 1);
+				}
+			};
+			const throat = Math.max(shut, 0.6);
+			if (sink > 0) wall([mouth, 0], [radius, sink], Math.SQRT1_2, [1, throat]);
+			if (depth > sink) wall([radius, sink], [radius, depth], 0, [throat, shut]);
+			if (floor) {
+				const middleOf = vertex(
+					centre.map((part, axis) => part - depth * out[axis]),
+					out,
+					round,
+					[0.5, vAt(row + depth)],
+					shut
+				);
+				const around = Array.from({ length: HOLE_SIDES }, (_, step) =>
+					vertex(ringAt(step, radius, depth).at, out, round, [0.5, vAt(row + depth + radius)], shut)
+				);
+				around.forEach((here, step) => indices.push(middleOf, here, around[(step + 1) % HOLE_SIDES]));
+			}
+		}
+	}
+
+	return meshFrom(name, scene, positions, normals, uvs, indices, tangents, openness);
 }

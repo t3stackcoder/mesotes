@@ -6,6 +6,9 @@
 
 	The wheel is built in the browser, which takes a few seconds, so a curtain hangs over the stage
 	until the first picture of it is drawn, and says what is being done meanwhile.
+
+	A toolbar in the corner of the scene has one tool: a slider that takes the wheel apart, down to
+	its bolts.
 -->
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
@@ -23,6 +26,10 @@
 		step: 'Fetching the engine',
 		done: 0.05
 	});
+	/** How far apart the wheel is: from 0, where it is whole, to 1. */
+	let apart = $state(0);
+	/** Takes the wheel that far apart, once it is on the screen. */
+	let explode: ((amount: number) => void) | undefined;
 
 	// The scene and its engine are fetched here and not imported above, so the server never
 	// loads them and no other page's scripts carry them. The machine is asked first: a visitor
@@ -40,9 +47,10 @@
 					(step, done) => (loading = { step, done })
 				);
 			})
-			.then((dispose) => {
+			.then((scene) => {
 				loading = undefined;
-				stop = dispose;
+				explode = scene.explode;
+				stop = scene.dispose;
 				// The visitor left before the scene was ready.
 				if (left) stop();
 			})
@@ -136,16 +144,40 @@
 					<div class="progress h-full" style:transform="scaleX({loading.done})"></div>
 				</div>
 			</div>
-		{:else if status}
-			<p
-				role="status"
-				class="absolute bottom-4 left-6 rounded-md bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+		{:else}
+			<div
+				role="toolbar"
+				aria-label="Scene tools"
+				class="absolute top-4 right-6 rounded-md bg-surface px-3 py-2 text-sm text-ink"
 			>
-				{status.hardware} · {status.level.tier} detail at {Math.round(status.level.scale * 100)}%
-				resolution · a frame every {milliseconds(status.interval)}{#if status.gpu !== undefined}, {milliseconds(
-						status.gpu
-					)} of it on the GPU{/if}
-			</p>
+				<label class="flex items-center gap-3">
+					Exploded view
+					<input
+						type="range"
+						min="0"
+						max="1"
+						step="0.01"
+						value={apart}
+						aria-valuetext={apart === 0 ? 'Assembled' : `${Math.round(apart * 100)}% apart`}
+						oninput={(event) => {
+							apart = event.currentTarget.valueAsNumber;
+							explode?.(apart);
+						}}
+						class="h-11 w-40 accent-accent"
+					/>
+				</label>
+			</div>
+			{#if status}
+				<p
+					role="status"
+					class="absolute bottom-4 left-6 rounded-md bg-surface px-3 py-2 text-sm text-ink tabular-nums"
+				>
+					{status.hardware} · {status.level.tier} detail at {Math.round(status.level.scale * 100)}%
+					resolution · a frame every {milliseconds(status.interval)}{#if status.gpu !== undefined}, {milliseconds(
+							status.gpu
+						)} of it on the GPU{/if}
+				</p>
+			{/if}
 		{/if}
 	</div>
 {/if}

@@ -1,10 +1,9 @@
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
-import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
 import { arc, lattice, spline, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { createSheet, heightsOf, letter, type Lettering } from '#lib/webgpu/lettering.ts';
+import { createSheet, heightsOf, letter, texelsOf, type Lettering } from '#lib/webgpu/lettering.ts';
 import { material } from '#lib/webgpu/materials.ts';
-import { dataTexture, grain, normalsFromHeights } from '#lib/webgpu/textures.ts';
-import { LETTERS, TURN, type Build } from './parts.ts';
+import { dataTexture, grain, normalsFromHeights, turned } from '#lib/webgpu/textures.ts';
+import { LETTERS, piece, TURN, type Build } from './parts.ts';
 
 /*
  * A 265/35 R20 track tyre, with a tread that is cut and not painted on: three grooves around it,
@@ -44,6 +43,37 @@ const SECTION: ProfilePoint[] = [
 	[0.3455, -0.095],
 	[0.3467, -0.05],
 	[TYRE_RADIUS, 0]
+];
+/**
+ * The bead, where the rim holds it: from the heel, where the sidewall leaves the rim's flange,
+ * round it and along the seat to the toe.
+ */
+const BEAD_SEAT: ProfilePoint[] = [
+	BEAD[1],
+	[0.2585, -0.1113],
+	[0.2556, -0.1104],
+	[0.2549, -0.1075],
+	[0.2543, -0.1045],
+	[0.2544, -0.0945],
+	[0.2549, -0.0931],
+	[0.2558, -0.0926]
+];
+/**
+ * The inside of half the tyre, from the bead's toe to under the middle of the tread. The tyre is
+ * thickest at its bead and under its shoulder, and thinnest where its sidewall bends most.
+ */
+const LINER: ProfilePoint[] = [
+	[0.262, -0.0965],
+	[0.27, -0.1045],
+	[0.28, -0.1135],
+	[0.292, -0.1215],
+	[0.305, -0.1255],
+	[0.318, -0.1235],
+	[0.327, -0.1175],
+	[0.3315, -0.108],
+	[0.3328, -0.095],
+	[0.3336, -0.05],
+	[0.334, 0]
 ];
 /** The point of the section where the mould's sidewall plate met its tread ring, and the point where the tyre is widest. */
 const [PARTING, WIDEST] = [4, 2];
@@ -503,13 +533,91 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 	return tread;
 }
 
-export function createTyre(build: Build): AbstractMesh[] {
-	return [
-		// A sidewall curves gently, and is drawn from every other point.
-		...createSidewall(build, [
-			...BEAD,
-			...HALF.slice(2, PARTING * STEPS + 1).filter((_, index) => index % 2 === 0)
-		]),
-		createTread(build, HALF.slice(PARTING * STEPS))
-	];
+/**
+ * The inside of the tyre, which shows once the rim is out of it: both beads, and the liner that
+ * holds the air, from one bead's heel round under the tread to the other's. It stands on the
+ * ground as the outside does. With it, the label its maker stuck inside it.
+ */
+function createLiner({ scene, quality }: Build) {
+	const STEPS = 3;
+	const half = [...BEAD_SEAT, ...spline([BEAD_SEAT[BEAD_SEAT.length - 1], ...LINER], STEPS).slice(1)];
+	// From the heel of the bead behind the wheel to the heel of the one before it, so that it faces in.
+	const profile = [...half.map(([radius, along]): ProfilePoint => [radius, -along]), ...half.slice(0, -1).reverse()];
+	const lengths = lengthsAlong(profile);
+	const length = lengths[lengths.length - 1];
+	/** A point of the inside: at a division around the tyre, a point of the profile, and this far proud of it along the axle. */
+	const inside = (row: number, column: number, proud = 0): [number, number, number] => {
+		const angle = (row / quality.segments) * TURN;
+		const [radius, along] = profile[column];
+		// What is under the tread goes up with the tread where the tyre stands on the ground.
+		return standing([radius * Math.cos(angle), radius * Math.sin(angle), along - proud], outlineAt(along));
+	};
+	const liner = lattice(
+		'inner liner',
+		scene,
+		quality.segments,
+		profile.length,
+		(row, column) => ({ position: inside(row, column), uv: [row / quality.segments, lengths[column] / length] }),
+		true
+	);
+	// Butyl, as the bladder that pressed the tyre into its mould left it: smoother than the
+	// outside, in fine lines that run around it, a millimetre and a half apart.
+	const lines = turned(scene, 64, 0.2);
+	lines.vScale = length / 0.1;
+	liner.material = material(scene, 'inner liner', { colour: [0.016, 0.016, 0.018], metallic: 0, roughness: 0.5, normal: lines });
+
+	// The label lies on the liner behind the wheel, low down, where the sidewall is widest. It is
+	// read from before the wheel, with its top toward the axle. It covers whole divisions of the
+	// liner, so that it lies on the liner however coarsely that is drawn.
+	const [LONG, PROUD] = [0.062, 0.0001];
+	const [from, to] = [3, 6].map((point) => BEAD_SEAT.length - 1 + point * STEPS);
+	const [first, rows] = [Math.round(-0.16 * quality.segments), Math.max(Math.round((LONG / (TURN * 0.3)) * quality.segments), 1)];
+	const wide = lengths[to] - lengths[from];
+	const label = lattice('tyre label', scene, rows + 1, to - from + 1, (row, column) => ({
+		position: inside(first + row, from + column, PROUD),
+		uv: [row / rows, (lengths[from + column] - lengths[from]) / wide]
+	}));
+	const sheet = createSheet(quality.textureSize / 2, quality.textureSize / 8, () => (rows / quality.segments) * TURN * 0.3, wide);
+	const { context, width, height } = sheet;
+	context.fillStyle = 'rgb(236 236 230)';
+	context.fillRect(0, 0, width, height);
+	context.fillStyle = 'rgb(16 16 18)';
+	// The bars of its code, each one, two or three times as wide as the narrowest.
+	for (let bar = 0, x = 0.05 * width; x < 0.5 * width; bar++) {
+		const thick = (1 + ((bar * 7919) % 13) % 3) * 0.004 * width;
+		if (bar % 2 === 0) context.fillRect(x, 0.14 * height, thick, 0.6 * height);
+		x += thick;
+	}
+	for (const [line, u, v, size, weight] of [
+		['2426 0147 3051', 0.275, 0.87, 0.0019, 600],
+		['MESOTES', 0.75, 0.24, 0.0036, 900],
+		['APEX RS', 0.75, 0.52, 0.0026, 800],
+		['265/35 ZR20 (99Y)', 0.75, 0.8, 0.0021, 600]
+	] as const) {
+		letter(sheet, line, { at: [u, v], height: size, family: LETTERS, weight, spacing: 0.1 });
+	}
+	label.material = material(scene, 'tyre label', {
+		colour: [0.62, 0.62, 0.6],
+		picture: dataTexture(scene, texelsOf(sheet), width, height, true),
+		metallic: 0,
+		roughness: 0.55
+	});
+	return [liner, label];
+}
+
+/** The tyre, which stays on its footprint when the wheel comes apart. */
+export function createTyre(build: Build) {
+	return {
+		tyre: [
+			piece([
+				...createLiner(build),
+				// A sidewall curves gently, and is drawn from every other point.
+				...createSidewall(build, [
+					...BEAD,
+					...HALF.slice(2, PARTING * STEPS + 1).filter((_, index) => index % 2 === 0)
+				]),
+				createTread(build, HALF.slice(PARTING * STEPS))
+			])
+		]
+	};
 }
