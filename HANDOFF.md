@@ -12,7 +12,7 @@ A procedural race wheel (carbon rim, track tyre, drilled disc, six-piston calipe
 
 ## State of the code
 
-The first version is committed (`f5aed5d`). A second pass, to make the wheel fit to present, is on the branch `polish-the-wheel`, which is not yet merged into `main`.
+Everything is committed on `main`: the first version (`f5aed5d`), and a second pass that made the wheel fit to present (`20482d2`).
 
 - Changed in `apps/web/src/lib/webgpu`: `effects.ts`, `environment.ts`, `materials.ts`, `quality.ts`, `sculpt.ts`, `tuner.ts`.
 - Changed in `apps/web/src/routes/wheel`: `+page.svelte`, `brake.ts`, `parts.ts`, `rim.ts`, `stage.ts`, `tyre.ts`.
