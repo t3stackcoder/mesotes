@@ -23,7 +23,7 @@ Four passes are committed on `main`: the first version (`f5aed5d`), a second tha
   - This file's account of both.
   - Checked with these changes: `pnpm check`, the new section by eye in light and dark, wide and narrow, and at four moments of its scene, and `pnpm test:e2e`, with 76 passed and the same 1 failed. The whole suite ran before the scene's loops were written out. After that only `landing.spec.ts` ran again: 27 passed, and the same 1 failed.
 
-**A fifth pass is committed on the branch `wheel-realism`, which is pushed. It is not on `main`**, where the first four are: the owner asked for it to be committed and pushed, and has not said that it should go straight onto `main`. It did the four things asked for by `WHEEL-REALISM.html`: a report on how real the wheel looks, with pictures of it taken on the RTX 4060. That file is at the root of the owner's working copy and is not in the repository. It is 2 MB, and nobody asked for it to be added.
+**A fifth pass is on `main` too** (`88213df`). It did the four things asked for by `WHEEL-REALISM.html`: a report on how real the wheel looks, with pictures of it taken on the RTX 4060. That file is at the root of the owner's working copy and is not in the repository. It is 2 MB, and nobody asked for it to be added.
 
 - The fifth pass changed, in `apps/web/src/lib/webgpu`: `environment.ts`, `geometry.ts`, `materials.ts`.
 - In `apps/web/src/routes/wheel`: `disc.ts`, `rim.ts`, `stage.ts`, `tyre.ts`.
