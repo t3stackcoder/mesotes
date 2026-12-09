@@ -13,6 +13,11 @@ export type Look = {
 	/** 1 for bare metal, 0 for everything else. */
 	metallic: number;
 	roughness: number;
+	/**
+	 * How the surface differs from place to place: a picture whose green is the part of `roughness`
+	 * that a place has, from 0 to 1, and whose blue is the part of `metallic`.
+	 */
+	finish?: BaseTexture;
 	/** A lacquer over the surface, by its own roughness: near 0 for a wet gloss. */
 	clearCoat?: number;
 	/** Relief in the lacquer's own surface, as sprayed paint has: its orange peel. */
@@ -34,6 +39,12 @@ export function material(scene: Scene, name: string, look: Look) {
 	pbr.roughness = look.roughness;
 	pbr.albedoTexture = look.picture ?? null;
 	pbr.bumpTexture = look.normal ?? null;
+	if (look.finish) {
+		pbr.metallicTexture = look.finish;
+		pbr.useRoughnessFromMetallicTextureAlpha = false;
+		pbr.useRoughnessFromMetallicTextureGreen = true;
+		pbr.useMetallnessFromMetallicTextureBlue = true;
+	}
 	// Widens a highlight where the surface curves faster than the pixels can follow, so a
 	// polished edge doesn't sparkle as it moves.
 	pbr.enableSpecularAntiAliasing = true;

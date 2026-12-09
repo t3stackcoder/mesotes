@@ -2,7 +2,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
-import { arc, revolve, sweep, type ProfilePoint, type Station } from '#lib/webgpu/geometry.ts';
+import { arc, lattice, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
 import { createSheet, heightsOf, letter, texelsOf } from '#lib/webgpu/lettering.ts';
 import { carbonFibre, material } from '#lib/webgpu/materials.ts';
 import { carbonWeave, dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
@@ -86,37 +86,174 @@ export function createRim(build: Build) {
 	bore.material = boreCarbon;
 
 	// Five pairs of spokes, each dished from the hub out toward the lip. A spoke is given from 0,
-	// inside the hub, to 1, where its middle meets the bore of the barrel. There it levels off and
-	// runs on into the bevel of the flange, so that its end is buried in the barrel as its root is
-	// in the hub.
-	const BURIED = 1.04;
-	const spokeCarbon = carbonFibre(scene, 'spoke carbon', weave, [0.078 / WEAVE, 0.218 / WEAVE], SATIN);
+	// inside the hub, to 1, where its middle would come to the barrel. As far as `ROOT` it is a
+	// bar. From there it spreads into the barrel, as one moulding with it: each line along its skin
+	// leaves the bar the way the bar runs, and turns to lie down on the barrel, running out across
+	// it. Its front comes level with the flange's dished face at that face's inner edge, and its
+	// sides and back come down on the bevel and the bore.
+	const ROOT = 0.87;
+	/** The girth and length a spoke's weave is laid by. */
+	const [GIRTH, LENGTH] = [0.078, 0.218];
+	const spokeCarbon = carbonFibre(scene, 'spoke carbon', weave, [GIRTH / WEAVE, LENGTH / WEAVE], SATIN);
+
+	/**
+	 * The outline of a rectangle of these half-sizes with its corners rounded, those at +y to one
+	 * radius and those at -y to another: its points, anticlockwise from the middle of the side at
+	 * +y. It has the same number of points whatever its size, so that two outlines can be joined
+	 * point to point, and enough to a corner for a skin to turn it smoothly.
+	 */
+	const [CORNER, FLAT] = [6, 4];
+	const outline = (width: number, depth: number, back: number, front = back) => {
+		const points: [x: number, y: number][] = [];
+		const turn = (corner: number, step: number): [number, number] => {
+			const angle = ((corner + step / CORNER) * Math.PI) / 2;
+			// The corner is turned about a point that is in from both of its sides.
+			const middle = ((corner + 0.5) * Math.PI) / 2;
+			const radius = Math.sin(middle) > 0 ? back : front;
+			return [
+				Math.sign(Math.cos(middle)) * (width - radius) + radius * Math.cos(angle),
+				Math.sign(Math.sin(middle)) * (depth - radius) + radius * Math.sin(angle)
+			];
+		};
+		for (let corner = 0; corner < 4; corner++) {
+			for (let step = 0; step <= CORNER; step++) points.push(turn(corner, step));
+			// The flat between this corner and the next.
+			const [from, to] = [points[points.length - 1], turn(corner + 1, 0)];
+			for (let step = 1; step < FLAT; step++) {
+				const part = step / FLAT;
+				points.push([from[0] + part * (to[0] - from[0]), from[1] + part * (to[1] - from[1])]);
+			}
+		}
+		const first = CORNER + FLAT / 2;
+		return [...points.slice(first), ...points.slice(0, first)];
+	};
+
+	// The barrel's skin where a spoke meets it: in over the dished face of the front flange, down
+	// its bevel, and back along the bore.
+	const skin = [...flange.slice(0, 4).reverse(), ...inside.slice(1, 3).reverse()];
+	/** How long the stretch of the skin is that ends at this point of it, and the way it runs. */
+	const stretchTo = (point: number) => lengthOf(skin.slice(point - 1, point + 1));
+	const runTo = (point: number) => [0, 1].map((axis) => (skin[point][axis] - skin[point - 1][axis]) / stretchTo(point));
+	/** How far along the skin the dished face's inner edge is, and how much of the skin past that edge is eased. */
+	const [EDGE, EASED] = [stretchTo(1), 0.007];
+	/**
+	 * A point of that skin, this far along it, and the way the skin runs there. At the dished
+	 * face's edge the skin turns a sharp corner. There it is said to run as the face does, and to
+	 * come round to its own way over the next `EASED` of its length, so that what is laid on it by
+	 * its run does not turn all at once.
+	 */
+	const skinAt = (along: number) => {
+		// A point at the end of a stretch, give or take what arithmetic loses, is on that stretch.
+		let [point, before] = [1, 0];
+		for (; point < skin.length - 1 && along > before + stretchTo(point) + 1e-9; point++) before += stretchTo(point);
+		const [[fromRadius, from], [toRadius, to]] = [skin[point - 1], skin[point]];
+		const part = (along - before) / stretchTo(point);
+		const [face, own] = [runTo(1), runTo(point)];
+		const round = Math.min(Math.max((along - EDGE) / EASED, 0), 1);
+		const run = own.map((way, axis) => face[axis] + round * round * (3 - 2 * round) * (way - face[axis]));
+		return {
+			radius: fromRadius + part * (toRadius - fromRadius),
+			along: from + part * (to - from),
+			run: run.map((way) => way / Math.hypot(...run))
+		};
+	};
+	/**
+	 * The patch of the barrel that a spoke spreads over: half its width around the barrel, and its
+	 * length along the skin from the dished face's edge. Its corners are rounded, at the back, on
+	 * the bore, more than at the front, where the spoke's face runs out into the dished face. A
+	 * spoke's skin ends a little under the barrel's, so that the two cross and do not lie in each
+	 * other.
+	 */
+	const [SPREAD, PATCH, UNDER] = [0.019, 0.041, 0.0002];
+	const [BACK_CORNER, FRONT_CORNER] = [0.007, 0.004];
+	const SPREAD_STEPS = 16;
+
 	const spoke = (side: number) => {
-		const stations: Station[] = [];
-		const STEPS = Math.ceil(segments / 6);
 		const at = (t: number) => {
 			const radius = 0.05 + 0.19 * t;
 			const angle = side * (0.2 - 0.085 * t) * (1 - 0.35 * Math.sin(Math.PI * t));
-			const dish = t ** 1.7 - 14 * Math.max(t - 0.9, 0) ** 2.2;
-			return new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), -0.036 - 0.077 * dish);
+			return new Vector3(radius * Math.cos(angle), radius * Math.sin(angle), -0.036 - 0.077 * t ** 1.7);
 		};
+		// The bar, as rings of its skin from the hub out. Its section is across the spoke in x and
+		// from the spoke's front to its back in y. A ring is cut along the axle and not square to the
+		// spoke, which leans, so that the last ring is as far short of the barrel all the way round.
+		const STEPS = Math.ceil(segments / 6);
+		const rings: Vector3[][] = [];
+		let tangent = Vector3.Right();
 		for (let step = 0; step <= STEPS; step++) {
-			const t = (step / STEPS) * BURIED;
-			const tangent = at(Math.min(t + 0.01, BURIED)).subtract(at(Math.max(t - 0.01, 0))).normalize();
+			const t = (step / STEPS) * ROOT;
+			tangent = at(t + 0.01).subtract(at(Math.max(t - 0.01, 0))).normalize();
 			const across = Vector3.Cross(Vector3.Forward(), tangent).normalize();
-			// Slim along its length, and flared where it grows out of the hub and into the barrel.
-			const flare = 1 + 1.1 * (1 - t) ** 5 + 0.35 * t ** 8;
-			stations.push({
-				centre: at(t),
-				across,
-				up: Vector3.Cross(tangent, across),
-				width: 0.0078 * flare,
-				depth: 0.014 - 0.004 * t
-			});
+			const back = Vector3.Forward().scale(1 / Math.hypot(tangent.x, tangent.y));
+			// Slim along its length, and flared where it grows out of the hub.
+			const [width, depth] = [0.0078 * (1 + 1.1 * (1 - t) ** 5), 0.014 - 0.004 * t];
+			rings.push(
+				outline(width, depth, 0.3 * Math.min(width, depth)).map(([x, y]) =>
+					at(t).addInPlace(across.scale(x)).addInPlace(back.scale(y))
+				)
+			);
 		}
-		const bar = sweep(`spoke ${side}`, scene, stations, 0.3);
-		bar.material = spokeCarbon;
-		return bar;
+
+		// The spread, from the bar's last ring to the patch of the barrel under it.
+		const root = rings[STEPS];
+		const middle = Math.atan2(at(1).y, at(1).x);
+		const patch = outline(SPREAD, PATCH / 2, BACK_CORNER, FRONT_CORNER).map(([x, y]) => {
+			const { radius, along, run } = skinAt(EDGE + PATCH / 2 + y);
+			const [cos, sin] = [Math.cos(middle + x / radius), Math.sin(middle + x / radius)];
+			const under = [radius + UNDER * run[1], along - UNDER * run[0]];
+			// A line of the skin comes out of the patch across the barrel's skin, the way its end lies
+			// from the patch's middle. So the lines fan out, and none crosses the one beside it.
+			const from = Math.hypot(x / SPREAD, (2 * y) / PATCH);
+			const [sideways, onward] = [x / SPREAD / from, (2 * y) / PATCH / from];
+			return {
+				to: new Vector3(under[0] * cos, under[0] * sin, under[1]),
+				arrive: new Vector3(onward * run[0] * cos - sideways * sin, onward * run[0] * sin + sideways * cos, onward * run[1])
+			};
+		});
+		for (let step = 1; step <= SPREAD_STEPS; step++) {
+			rings.push(
+				root.map((from, point) => {
+					const { to, arrive } = patch[point];
+					// A curve that leaves and arrives this fast is close to an arc of a circle.
+					const pace = 1.2 * Vector3.Distance(from, to);
+					return Vector3.Hermite(from, tangent.scale(pace), to, arrive.scale(pace), step / SPREAD_STEPS);
+				})
+			);
+		}
+
+		// The weave is laid by the metre along each line of the skin. Around the bar, a ring's girth
+		// takes the whole of the weave's repeats, so that the weave closes. Around the spread it is
+		// laid at the size it has on the bar's last ring, from the middle of the spoke's front both
+		// ways: the tows keep their width as the skin widens, and meet out of step down the middle
+		// of its back.
+		const around = root.length;
+		const girthOf = (ring: Vector3[]) =>
+			ring.reduce((sum, point, index) => sum + Vector3.Distance(point, ring[(index + 1) % around]), 0);
+		const travelled = new Array<number>(around).fill(0);
+		const coordinates = rings.map((ring, column) => {
+			const own = girthOf(ring);
+			const girth = column > STEPS ? girthOf(root) : own;
+			let reached = 0;
+			return Array.from({ length: around + 1 }, (_, row): [number, number] => {
+				if (row > 0) reached += Vector3.Distance(ring[row - 1], ring[row % around]);
+				if (column > 0 && row < around) travelled[row] += Vector3.Distance(rings[column - 1][row], ring[row]);
+				return [0.5 + (reached - own / 2) / girth, travelled[row % around] / LENGTH];
+			});
+		});
+
+		const mesh = lattice(
+			`spoke ${side}`,
+			scene,
+			around,
+			rings.length,
+			(row, column) => {
+				const { x, y, z } = rings[column][row % around];
+				return { position: [x, y, z], uv: coordinates[column][row] };
+			},
+			true
+		);
+		mesh.material = spokeCarbon;
+		return mesh;
 	};
 
 	// The hub the spokes grow from.

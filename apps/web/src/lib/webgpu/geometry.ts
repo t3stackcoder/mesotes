@@ -45,8 +45,9 @@ export const spline = (points: ProfilePoint[], steps: number): ProfilePoint[] =>
  * for each triangle, and the triangles show.
  *
  * `openness` is how much of the light around it reaches each vertex: 1 on open ground, less down a
- * cut or a hole. It is stored as a second set of texture coordinates, which a material made with
- * `openness` reads.
+ * cut or a hole. It is stored as the u of a second set of texture coordinates, which a material
+ * made with `openness` reads. Their v is the vertex's own, so a picture read through them can
+ * say what differs down a cut at each place across a part, as a tyre's finish does.
  */
 export function meshFrom(
 	name: string,
@@ -83,7 +84,7 @@ export function meshFrom(
 	data.uvs = uvs;
 	data.indices = indices;
 	if (tangents) data.tangents = tangents;
-	if (openness) data.uvs2 = openness.flatMap((open) => [open, 0.5]);
+	if (openness) data.uvs2 = openness.flatMap((open, vertex) => [open, uvs[vertex * 2 + 1]]);
 	const mesh = new Mesh(name, scene);
 	data.applyToMesh(mesh);
 	return mesh;

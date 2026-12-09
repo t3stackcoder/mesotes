@@ -14,8 +14,56 @@ import { material } from '#lib/webgpu/materials.ts';
 import { QUALITY, type Tier } from '#lib/webgpu/quality.ts';
 import { dataTexture } from '#lib/webgpu/textures.ts';
 import { autoTune, type Reading } from '#lib/webgpu/tuner.ts';
-import { TYRE_RADIUS } from './tyre.ts';
+import { AXLE_HEIGHT, outlineAt, TYRE_RADIUS } from './tyre.ts';
 import { createWheel } from './wheel.ts';
+
+/**
+ * How much of the room each place on the floor sees past the tyre that stands on it, as a picture
+ * of the floor out to `reach` metres each way from under the wheel's middle, `size` texels
+ * along each edge: black under the footprint, which sees none of it, and white at the picture's
+ * edge. The tyre is taken as it is turned, a solid about the axle, and the room as equally bright
+ * all over.
+ */
+function shadeUnderTyre(size: number, reach: number) {
+	const [RAYS, STEPS, MILLIMETRE] = [128, 8, 0.001];
+	// The tyre's outline, a millimetre at a time from the middle of the tread to beside the tyre.
+	const outline = Float32Array.from({ length: 160 }, (_, along) => outlineAt(along * MILLIMETRE));
+	// The ways light comes to a floor, each bringing an equal share of it.
+	const rays = Array.from({ length: RAYS }, (_, ray) => {
+		const [out, round] = [Math.sqrt((ray + 0.5) / RAYS), ray * Math.PI * (3 - Math.sqrt(5))];
+		return [out * Math.cos(round), Math.sqrt(1 - out * out), out * Math.sin(round)];
+	});
+	const shade = new Uint8Array(size * size * 4).fill(255);
+	// The tyre is the same in front as behind and on one side as the other, so a quarter is worked out.
+	const half = size / 2;
+	for (let texel = 0; texel < half * half; texel++) {
+		const [column, row] = [texel % half, Math.floor(texel / half)];
+		const [x, z] = [((column + 0.5) / half) * reach, ((row + 0.5) / half) * reach];
+		let hidden = 0;
+		for (const [dx, dy, dz] of rays) {
+			// Where the ray is as near the axle as the tyre's crown, if it comes that near.
+			const [a, b, c] = [dx * dx + dy * dy, x * dx - AXLE_HEIGHT * dy, x * x + AXLE_HEIGHT ** 2 - TYRE_RADIUS ** 2];
+			const root = b * b - a * c;
+			if (root <= 0) continue;
+			const [from, to] = [Math.max((-b - Math.sqrt(root)) / a, 0), (-b + Math.sqrt(root)) / a];
+			for (let step = 0; step < STEPS && to > 0; step++) {
+				const far = from + ((step + 0.5) / STEPS) * (to - from);
+				const radius = outline[Math.min(Math.round(Math.abs(z + far * dz) / MILLIMETRE), outline.length - 1)];
+				if (Math.hypot(x + far * dx, far * dy - AXLE_HEIGHT) < radius) {
+					hidden++;
+					break;
+				}
+			}
+		}
+		// The shade is drawn out to nothing over the picture's outer third, so that it has no edge.
+		const edge = Math.min((1 - Math.max(x, z) / reach) * 3, 1);
+		const seen = 255 * (1 - (hidden / RAYS) * edge * edge * (3 - 2 * edge));
+		for (const [u, v] of [[half + column, half + row], [half - 1 - column, half + row], [half + column, half - 1 - row], [half - 1 - column, half - 1 - row]]) {
+			shade.fill(seen, (v * size + u) * 4, (v * size + u) * 4 + 3);
+		}
+	}
+	return shade;
+}
 
 /** The machine's GPU, and the tuner's latest second of frames on it. */
 export type Status = Reading & { hardware: string };
@@ -90,7 +138,7 @@ export async function showWheel(
 
 	const quality = QUALITY[hardware.tier];
 	const wheel = await createWheel(scene, quality);
-	wheel.root.position.y = TYRE_RADIUS;
+	wheel.root.position.y = AXLE_HEIGHT;
 
 	await begin('Lighting the studio', 0.55);
 	// The floor is brightest under the wheel and falls away into the dark around it, as it does
@@ -122,6 +170,17 @@ export async function showWheel(
 	// they are in view.
 	floorLook.environmentIntensity = 0.15;
 	floorLook.specularIntensity = 0;
+	// The tyre stands between the floor under it and the room, and the floor is darkest where
+	// they touch. About half of a studio floor's light is its key's, which the tyre hides only
+	// where its shadow falls. The rest comes from all over the room, and here the lamp carries
+	// that too, so the shade takes half of the lamp's light as it takes the room's.
+	const [SHADE, SHADE_REACH] = [128, 0.5];
+	const shade = dataTexture(scene, shadeUnderTyre(SHADE, SHADE_REACH), SHADE, SHADE);
+	shade.wrapU = shade.wrapV = Texture.CLAMP_ADDRESSMODE;
+	shade.uScale = shade.vScale = FLOOR / (2 * SHADE_REACH);
+	shade.uOffset = shade.vOffset = (1 - shade.uScale) / 2;
+	floorLook.ambientTexture = shade;
+	floorLook.ambientTextureImpactOnAnalyticalLights = 0.5;
 	floor.material = floorLook;
 	// One shadow on the floor, the key's.
 	back.excludedMeshes.push(floor);

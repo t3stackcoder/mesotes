@@ -23,6 +23,12 @@ Four passes are committed on `main`: the first version (`f5aed5d`), a second tha
   - This file's account of both.
   - Checked with these changes: `pnpm check`, the new section by eye in light and dark, wide and narrow, and at four moments of its scene, and `pnpm test:e2e`, with 76 passed and the same 1 failed. The whole suite ran before the scene's loops were written out. After that only `landing.spec.ts` ran again: 27 passed, and the same 1 failed.
 
+**A fifth pass is committed on the branch `wheel-realism`, which is pushed. It is not on `main`**, where the first four are: the owner asked for it to be committed and pushed, and has not said that it should go straight onto `main`. It did the four things asked for by `WHEEL-REALISM.html`: a report on how real the wheel looks, with pictures of it taken on the RTX 4060. That file is at the root of the owner's working copy and is not in the repository. It is 2 MB, and nobody asked for it to be added.
+
+- The fifth pass changed, in `apps/web/src/lib/webgpu`: `environment.ts`, `geometry.ts`, `materials.ts`.
+- In `apps/web/src/routes/wheel`: `disc.ts`, `rim.ts`, `stage.ts`, `tyre.ts`.
+- Changed: this file.
+
 ### What the second pass did
 
 - **Lighting.** A second softbox and a second shadowed lamp stand behind the wheel, opposite the key, so the disc's back and the upright are lit from behind and nothing shines through the brake. A lamp puts no highlight on lacquer, which mirrors the softboxes already. The floor is brightest under the wheel and falls away into the dark. The rubber is darker and its sidewall smoother.
@@ -93,7 +99,55 @@ It was asked for because the small parts still looked like a toy's: the caliper 
 - **The light stops as it does on the Radeon.**
 - **The owner's own Chrome still draws on the Radeon**, and which GPU it uses is theirs to choose. See "Left to do".
 
+### What the fifth pass did
+
+The report names four changes, in the order of what each would gain, and gives a check for each. All four were made. The report's angles are used here as it gives them: 0° faces the spokes and 180° the upright, and a positive elevation looks down.
+
+**The tyre stands on a footprint** (`tyre.ts`, `stage.ts`). The axle was one tyre's radius above the floor, so the tyre met the floor along a line and seemed to hover.
+
+- The axle is 3 mm lower (`AXLE_HEIGHT`, which `stage.ts` now uses where it used `TYRE_RADIUS`). The wheel is off the car and carries its own weight, so the press is slight.
+- Every point of the tread and of both sidewalls goes through `standing`. It lifts the tread's face onto the floor where it would be under it, which makes a flat 9 cm long, and it rounds the flat's edge over half a millimetre of height. A point down a groove is lifted as the face above it is, so the grooves keep their depth and are open at the ground. The sidewalls bow out by a millimetre each side at the middle of the footprint, by less toward its ends, and by nothing at the rim's lip.
+- Both sidewalls are lattices. One was a turned profile and the other its copy turned over, and neither could have a flat at one place around it.
+- The floor is darker under the tyre (`shadeUnderTyre` in `stage.ts`). For each place on the floor it works out how much of the room is seen past the tyre: 128 rays, tested against the tyre's outline (`outlineAt` in `tyre.ts`). It is black under the footprint and gone 0.5 m away. It takes that share of the room's light and half that share of the lamp's: none, 0.6 and all of the lamp's were looked at in the opening view, and the reason for half is written where it is set. The key's cast shadow is as it was, and softens outward from the footprint.
+
+**The tread's faces and its cuts have different finishes** (`tyre.ts`). All of the tread was one roughness.
+
+- The tread has a picture of how rough it is (`finish` in `materials.ts`). It is read through the second texture coordinates: along it by how open a point is, and down it by the point's place across the tread. `meshFrom` used to give those coordinates a v of 0.5, and now gives each vertex's own.
+- The running faces are scrubbed dull, at a roughness of 0.78, in streaks 4 mm wide that run around the tyre, each up to 0.07 rougher or smoother than that. The shoulders and the inside of every cut keep the mould's satin, 0.5, which is the sidewalls' too.
+- A groove's wall has a line of points just under its lip, as a slot's had since the fourth pass, so the wall is as dark and as smooth as the floor from there down.
+- The lip of a slot is bevelled, by 15% of the slot's depth. It was a knife edge.
+- **A fault found on the way.** One wall of every slot had its middle row near its foot, where it was meant to be just under its lip, so that wall still faded from light to dark.
+
+**A spoke spreads into the barrel** (`rim.ts`). It was a bar swept into the barrel, and ended where the two crossed.
+
+- A spoke is one lattice now, where it was a `sweep`. As far as 0.87 of its length it is the bar it was. From there each line along its skin leaves the bar the way the bar runs, and turns to lie down on a patch of the barrel 38 mm wide: a Hermite curve of 16 steps.
+- The front of the spoke comes level with the dished face of the flange at that face's inner edge, so the two are one surface there. Its sides and back come down on the flange's bevel and on the bore.
+- The lines fan out from the patch's middle. They first left the patch square to its outline, and the spoke's face then overhung its side halfway along: folds of up to 81°, which looked torn. Measured on a copy of the spread, no fold is now over 27°, which matters because `lattice` keeps a hard edge at 30°.
+- The bar's sections are cut along the axle, not square to the bar, which leans. Its last ring is then as far short of the barrel all the way round. Cut square, its back was 7 mm from the bore, and the skin curled there.
+- The weave is laid by the metre along each line of the skin, so the tows turn with the spread and keep their width.
+- The levelling off that the third pass gave a spoke's last tenth is gone, and so is the small flare at its end. The spread does both.
+
+**The disc's face has a highlight with an edge** (`environment.ts`, `disc.ts`). From behind, the iron was one even tone at every angle.
+
+- The card behind the wheel spanned 56° each side of the axle, and a flat face mirrored the whole of it from anywhere behind. It now spans 24° each side and is a fifth brighter. By 205° the highlight has an edge that lies across the disc, and at 225° it holds the top of the disc while the rest has dimmed. The upright stays darker than the iron throughout. An offset card was tried first: it left the disc dark from one side of the wheel and lit from the other.
+- The band the pads sweep is as rough as it was, 0.45, and the margins either side of it are rougher, 0.7, as well as darker. This is a second use of `finish`.
+- **Face on, the iron is still close to one tone, and no card will change that.** For scored metal Babylon bends the normal toward the eye across the scoring before it looks up the room (`getAnisotropicBentNormals` in its shaders). Seen along its axis, a face scored in rings then mirrors nearly one spot of the room all over: by that function, within 1.3° from where the opening view stands, where a plain face would span 13°. At 180° the iron stands apart from the upright and from its own darker margins, and has a faint gradient, and that is all.
+
 ### What passed on the last run
+
+After the fifth pass:
+
+- `pnpm check` and `pnpm build` in `apps/web`, after the final change. No unused import or local, by `tsc --noUnusedLocals`.
+- `pnpm test:e2e`, the whole suite against the Docker stack rebuilt from the final working tree: 76 passed and 1 failed. The failure is the landing page's budget, which is not the wheel's and fails at the last commit too (see below). No automated test draws the wheel.
+- By eye, in headless Chrome on the 4060 at ultra detail, in still pictures of 1360×920. The report's own six views and its checks' views were taken before the pass as well, to set these beside:
+  - The footprint: both low three-quarter views (40° and 320°, at +6°), face on at +1.5°, from straight behind and from the side with the eye near the floor, and from overhead. The tyre is flat on the floor in each, and the dark under it is where they touch whichever side the cast shadow falls.
+  - The tread: at +55°, at +70° and from overhead, and along the tread from axle height. The crown and shoulders show before the cuts do, and the grooves read deeper than they did.
+  - The spokes: at 315°, 340° and 0°, all at +30°, and four nearer views of where a spoke meets the barrel, one from under it and behind.
+  - The disc: at 140°, 160°, 180°, 195°, 205° and 225°, at wheel size and nearer.
+- The same wheel built as the low tier builds it, and as the medium does: the footprint from behind and from the side, and the spokes' feet from two sides. The barrel shows its 48 sides at low detail, as it did, and the feet lie on it with no gap.
+- The spread of a spoke, measured on a copy of its arithmetic: every point of it stands clear of the barrel until its last ring, which is 0.2 mm under the barrel's skin, and no two neighbouring faces meet at more than 27°.
+
+After the fourth pass, and not taken again since:
 
 - `pnpm check` and `pnpm build` in `apps/web`, after the final change. No unused import or local, by `tsc --noUnusedLocals`.
 - `pnpm test:e2e`, the whole suite against the Docker stack rebuilt from the final working tree: 76 passed and 1 failed. The failure is not the wheel's, and is in the last commit too (see below). No automated test draws the wheel.
@@ -150,15 +204,22 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 2. **Very close, the twelve points of a lock nut show lines in the shape of a star round its chamfer.** A visitor comes no nearer than shows it.
 3. **A machine with a fast GPU starts a level low** and climbs in its first seconds: the 4060 starts at high detail and is at ultra within 12 seconds. Its parts are still built at the probe's tier, so nothing is lost once it has climbed. A start that is too low is drawn smoothly while one that is too high is not.
 4. **What a second scene could use is still in the wheel's folder**: the fasteners, the seven finishes and the marks (`parts.ts`), and the loop that asks for shaders one part at a time (`stage.ts`). The owner means Mesotes to be a framework, and asked what the helpers can build. None of these was asked to be moved.
-5. Thought of in this pass and not built: a wheel-speed sensor and its lead, the dots of paint a tyre fitter leaves on a sidewall, and a finer casting for the caliper, whose crowns show their facets from closer than a visitor gets.
+5. Thought of in the fourth pass and not built: a wheel-speed sensor and its lead, the dots of paint a tyre fitter leaves on a sidewall, and a finer casting for the caliper, whose crowns show their facets from closer than a visitor gets.
+6. **Face on from behind, the disc's iron is still close to one tone.** The fifth pass's account says why. What would change it is a highlight worked out for scored metal from the cards themselves, which Babylon does not do, or a face that is not evenly scored.
+7. **A spoke's foot is as bright as the spoke where it lies down on the bore**, and the bore mirrors a third as much of the room. From in front the foot reads as a fillet that catches the light. From under the wheel and behind, where a visitor's camera does not go, its edge shows as a lip.
+8. **The weave of a spoke's foot and the weave of the barrel meet at an angle** along the foot's edge. They are two parts with two layups, as they were. The report asked that the fibre follow the turn, and it does, up to that edge.
+9. **Views from behind are a little darker** than before the fifth pass, since the card there is a third as wide. Nothing was added to make up for it.
 
 ### Found, and not the wheel's
 
-- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,794 bytes of script against a budget of 46,080. The last commit sent 46,801, so it failed before this pass. With the landing page's new section it is sent 46,815. The section's scene was first written with two loops and sent 46,954, so its spokes and bars are written out as markup.
+- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,794 bytes of script against a budget of 46,080. The last commit sent 46,801, so it failed before this pass. With the landing page's new section it is sent 46,815, and after the fifth pass, which did not touch that page, 46,812 on one run and 46,814 on the next. The section's scene was first written with two loops and sent 46,954, so its spokes and bars are written out as markup.
 - `README.md` says of the helpers that "No page of the site uses it yet", three paragraphs above its account of the wheel.
 
 ### Not checked
 
+- **The owner has not looked at the fifth pass.** Its checks were made by the agent that did the work, on still pictures. The report asks that the wheel be turned slowly from 315° through 0°, and that the highlight be watched as it crosses the disc. Stills at steps of 15° to 25° stand in for both.
+- The fifth pass was looked at on the 4060 only. The Radeon was not used.
+- What the fifth pass costs in time to the first picture was not measured against the commit before it. On the dev server the first picture came after 7.5 to 9.7 seconds over a dozen loads, with other work running on the machine. It adds 40 points around each spoke where there were 20 and 16 rings along it, a picture of 128 texels a side for the floor, and two small pictures of roughness.
 - No browser other than Chrome.
 - The owner has not said how the light looks since it was made a `div`. A script has read its angle off the pictures Chrome showed, which is nearer to looking than counting frames was, and is still not a person's eye.
 - Nothing was traced with a slow machine and the old and the new loading taken in turn. The half-speed figures above were taken as the machine happened to slow down.
@@ -197,4 +258,13 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 - **A gsap tween killed while it is paused runs again when it is unpaused.** `stage.ts` forgets the camera's tween when it kills it.
 - **The site's Tailwind theme has no `white` or `black`.** The loading screen's colours are its own, in the page's style block.
 - **Playwright's own Chromium has no GPU.** To see the wheel from a script, launch system Chrome (`channel: 'chrome'`), headless. It draws on the Radeon, and on the 4060 when it is started with `--force_high_performance_gpu`. Two such browsers drawing at once share the GPU, and each one's tuner then measures the other. A visitor comes no nearer than 0.45 m from the wheel's centre, and cannot move the camera's target, so a closer look at a part means setting `camera.lowerRadiusLimit` and `camera.target` from the script. Dragging turns the camera about 0.01 radians a pixel: from the opening view, 246 pixels to the right is straight behind and 68 to the left is straight in front.
+- **The axle is not one tyre's radius above the floor.** It is at `AXLE_HEIGHT` (`tyre.ts`), 3 mm lower. `TYRE_RADIUS` is the tyre where nothing presses on it.
+- **The footprint is built into the tyre where it stands**, at the bottom of the tread and of both sidewalls, and the floor's shade is a picture made once. A wheel that is made to turn will carry its flat round with it. Turn the rim and what it holds, and leave the tyre's vertices where they are, or work the flat out in the shader.
+- **The floor's shade is worked out from `outlineAt`** (`tyre.ts`), which reads the tyre's section. A tyre of another section is shaded to suit. One that is moved off the middle of the floor is not: `shadeUnderTyre` takes the tyre to stand over the middle of its picture.
+- **A vertex's second texture coordinates are its openness and its own v** (`meshFrom`). A material made with `openness` reads only the first of them. The tread's `finish` reads both, and so its picture's rows are places across the tread.
+- **A `finish` can only make a place smoother than the material's `roughness`**, since its green is a part of it. Give the material the roughest that any place is, as the tread (1) and the disc's face (0.7) do.
+- **`lattice` keeps a hard edge where two faces meet at more than 30°.** A skin that is meant to be smooth needs enough points to stay under that where it turns tightest. The spoke's outline has six to a corner for this: with four, the folds beside the bar's corners measured 30°, right at the limit.
+- **A spoke's foot ends 0.2 mm under the barrel's skin** (`UNDER` in `rim.ts`). The barrel is drawn with flat sides. On the bore they lie inside its true round, which only covers more of the foot. On the dished face they lie up to 0.1 mm behind it at the low tier, by the arithmetic, so the foot is covered at every tier, and would not be at much less than 0.2 mm.
+- **A scored face seen along its axis mirrors one spot of the room** (see the fifth pass). A card can be given an edge for such a face to find from the side. It cannot shape the face from straight in front.
+- **The dev server does not send a module as it is written.** Numbers lose their leading zero and a table is laid out a value to a line. A script that changes a module on its way to the page, as the ones that set the camera and tried the cards did, should find its place by a name and not by a line of the source.
 - `CLAUDE.md` at the root of the repository sets the rules for all work here.

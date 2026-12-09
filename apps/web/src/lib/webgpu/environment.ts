@@ -20,8 +20,10 @@ export const BACK_LIGHT = new Vector3(0.5, 1, 0.6).normalize();
  * key softbox in front and a cooler one behind, so that whichever side is looked at, one lights
  * it and the other draws its far edge. A strip light stands at each side, for the edges that
  * face neither. A dim fill and a broad dim card are in front, and a card is behind: the cards
- * are what a face turned to the camera mirrors. `toward` is the direction from the scene to the
- * light. `width` and `height` are the tangents of half the angles it spans. `radiance` is
+ * are what a face turned to the camera mirrors. The one behind is narrow. A flat face there, as
+ * a brake disc's is, mirrors the whole of a broad card and is one even tone. It finds the edge of
+ * a narrow one as the subject is walked around, and the highlight crosses it. `toward` is the
+ * direction from the scene to the light. `width` and `height` are the tangents of half the angles it spans. `radiance` is
  * linear, where 1 is paper white.
  */
 const SOFTBOXES: { toward: Triple; width: number; height: number; radiance: Triple }[] = [
@@ -31,7 +33,7 @@ const SOFTBOXES: { toward: Triple; width: number; height: number; radiance: Trip
 	{ toward: [-1, 0.25, 0], width: 0.12, height: 0.9, radiance: [8.1, 8.5, 9] },
 	{ toward: [0.6, 0.3, -1], width: 0.5, height: 0.35, radiance: [2.5, 2.5, 2.5] },
 	{ toward: [0, -0.05, -1], width: 1.5, height: 0.7, radiance: [2, 2, 2] },
-	{ toward: [0, -0.05, 1], width: 1.5, height: 0.7, radiance: [2, 2, 2] }
+	{ toward: [0, -0.05, 1], width: 0.45, height: 0.7, radiance: [2.4, 2.4, 2.4] }
 ];
 
 /**

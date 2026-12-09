@@ -168,20 +168,27 @@ export function createDisc(build: Build) {
 	for (let row = 0; row < ROWS; row++) rings.fill(Math.random(), row * AROUND, (row + 1) * AROUND);
 	const scored = dataTexture(scene, normalsFromHeights(rings, AROUND, ROWS, 0.5), AROUND, ROWS);
 	// The pads sweep a band of each face, a little short of its edges, and the iron outside the
-	// band is as dull as it was cast. Each scored ring is a little lighter or darker than the next.
-	// A row of the picture is a row of the scoring, and the first row is where the face begins.
+	// band is as dull as it was cast: darker, and rougher. Each scored ring is a little lighter or
+	// darker than the next. A row of a picture is a row of the scoring, and the first row is where
+	// the face begins.
+	const [CAST, RUBBED] = [0.7, 0.45];
 	const tones = new Uint8Array(ROWS * AROUND * 4).fill(255);
+	const rough = new Uint8Array(ROWS * AROUND * 4).fill(255);
 	for (let row = 0; row < ROWS; row++) {
 		const radius = RING_INNER + (row + 0.5) / ROWS / FACE_REPEATS;
 		const swept = radius > PAD[0] && radius < PAD[1];
 		const tone = swept ? 215 + 40 * rings[row * AROUND] : 120;
-		for (let texel = row * AROUND; texel < (row + 1) * AROUND; texel++) tones.fill(tone, texel * 4, texel * 4 + 3);
+		for (let texel = row * AROUND; texel < (row + 1) * AROUND; texel++) {
+			tones.fill(tone, texel * 4, texel * 4 + 3);
+			if (swept) rough[texel * 4 + 1] = (255 * RUBBED) / CAST;
+		}
 	}
 	const face = material(scene, 'disc face', {
 		colour: [0.34, 0.34, 0.35],
 		picture: dataTexture(scene, tones, AROUND, ROWS, true),
 		metallic: 1,
-		roughness: 0.45,
+		roughness: CAST,
+		finish: dataTexture(scene, rough, AROUND, ROWS),
 		normal: scored,
 		brushed: 0.6,
 		openness: true
