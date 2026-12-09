@@ -7,16 +7,21 @@ This is where the wheel stands and what is left to do on it. It is written for w
 A procedural race wheel (carbon rim, track tyre, drilled disc, six-piston caliper and its brake line, machined upright), drawn with Babylon.js 9.39 on WebGPU only. It exists to test the helpers in `apps/web/src/lib/webgpu`.
 
 - The page is `apps/web/src/routes/wheel`. Run `pnpm dev` in `apps/web` and open `/wheel` in a browser that has WebGPU. A loading screen names each step while the wheel is built. Then the camera goes once round the wheel every 24 seconds, until the visitor takes hold of it.
-- The landing page links to it from its section on the Babylon.js helpers (`#scenes`).
+- The landing page links to it from the last of its sections on what a visitor gets (`#detail`).
 - A dev server that was running while Babylon was upgraded from 9.38.1 to 9.39.0 fails with `createMultipleRenderTarget is not a function`: its dependency cache holds both versions. Restart it.
 
 ## State of the code
 
-Four passes are committed on `main`: the first version (`f5aed5d`), a second that made the wheel fit to present (`20482d2`), a third, for detail (`4658b6b`), and a fourth, which is the commit after it. The fourth did the three things the owner asked for after the third: finer detail still, a loading screen whose light turns smoothly, and the wheel drawn on the RTX 4060.
+Four passes are committed on `main`: the first version (`f5aed5d`), a second that made the wheel fit to present (`20482d2`), a third, for detail (`4658b6b`), and a fourth (`c4d5f1d`). The fourth did the three things the owner asked for after the third: finer detail still, a loading screen whose light turns smoothly, and the wheel drawn on the RTX 4060.
 
 - The fourth pass changed, in `apps/web/src/lib/webgpu`: `effects.ts`, `geometry.ts`, `textures.ts`.
 - In `apps/web/src/routes/wheel`: `caliper.ts`, `disc.ts`, `line.ts`, `parts.ts`, `rim.ts`, `stage.ts`, `tyre.ts`, `upright.ts`.
 - Changed: this file.
+- The commit after the fourth pass has two things the owner asked for once they had looked at it:
+  - `+page.svelte` in `apps/web/src/routes/wheel`, where the loading screen's light became a `div`.
+  - The landing page, `apps/web/src/routes/+page.svelte`, and a new scene for it, `apps/web/src/lib/scenes/Detail.svelte`. The owner disliked the card that named Babylon.js and listed six things the helpers do. That section is now the seventh of the page's benefits, in the same shape as the other six: a heading ("Detail down to the last bolt."), a paragraph on detail and on what each machine's GPU can draw in time, the link to the wheel, and a scene. Babylon.js is named once, in the small line under the link. The owner looked at it and called it a huge change for the better.
+  - This file's account of both.
+  - Checked with these changes: `pnpm check`, the new section by eye in light and dark, wide and narrow, and at four moments of its scene, and `pnpm test:e2e`, with 76 passed and the same 1 failed. The whole suite ran before the scene's loops were written out. After that only `landing.spec.ts` ran again: 27 passed, and the same 1 failed.
 
 ### What the second pass did
 
@@ -72,8 +77,9 @@ It was asked for because the small parts still looked like a toy's: the caliper 
 
 **The loading screen's light.** It stopped and started, and the cause is now measured. A script traced Chrome while the wheel loaded: every frame the browser put on the screen, and what each of its threads did between two frames that came late.
 
-- **The animation was never at fault.** The compositor turns the light, off the main thread, and it turned smoothly all through "Building the wheel", when the main thread is held for seconds.
-- **One thread of Chrome's GPU process puts every frame on the screen, the page's own included, and it also does what WebGPU asks.** While it does, nothing is shown. Nearly all the stops were in "Compiling the shaders".
+- **The light was turned by the page, and stood still whenever the page was busy.** This was found after the fourth pass was committed, when the owner looked and said the light was still far too jerky. The light was an `svg` element with a CSS rotation. On a display that is scaled, as this laptop's is by 1.5, Chrome does not turn an `svg` element on the compositor: a trace shows `compositeFailed: 1024` on the animation, which is "transform-related property cannot be accelerated on target". So the page's main thread turned it, and it stood still for about a second while the caliper was built. `+page.svelte` now turns a `div` about the drawing, which the compositor turns at any scale.
+- **The fourth pass said the animation was not at fault, and was wrong.** It measured in headless Chrome and in a window with a Playwright viewport. Both have a scale of 1, where Chrome does turn an `svg` element on the compositor. And it counted the frames Chrome showed, which went on being shown while the light in them stood still: the progress line is a `div`, and was moving. What follows about the GPU process is true of the frames, and is all that stops the light now.
+- **One thread of Chrome's GPU process puts every frame on the screen, the page's own included, and it also does what WebGPU asks.** While it does, nothing is shown. Nearly all the stops in the frames were in "Compiling the shaders".
 - **Shaders.** Babylon writes a part's shaders when the part is first asked whether it is ready, and `scene.whenReadyAsync()` asks every part in one go. The GPU process then read them in runs, and showed nothing for 60 to 170 ms at a time. `stage.ts` now asks the parts one at a time, and waits for a frame after each that needed new shaders. The process reads one part's shaders, shows a frame, and reads the next.
 - **Pipelines.** A part's pipelines are compiled when it is first drawn, each on a thread of the GPU process, and Chrome gives that process the processor before it gives it to the page. Drawn all at once, the parts had 24 to 29 pipelines compiling on a machine with 24 threads. The page got no processor, Chrome judged it unresponsive (`ThrottleUnresponsiveClient` in the trace) and stopped asking it for frames, and the light stood still for half a second. `effects.ts` now takes the casters out of the frame when it goes off stage, and lets them back in after each frame, as many as there is room for: no more pipelines compile at once than half the machine's threads. It does so at a change of tier as at the first picture.
 - **Chrome keeps what it compiles.** On a second visit it reads shaders and pipelines from its disk, and the light never stopped for longer than 0.1 seconds, before these changes as after them. What is described here is a first visit, or the first after the shaders change, which is what anyone working on the wheel sees each time.
@@ -99,13 +105,20 @@ It was asked for because the small parts still looked like a toy's: the caliper 
 - **Every time in this file depends on what else the machine was doing.** In this pass the same load took 4 seconds, 8, and 10, at different hours: the laptop had restarted, and ran at half its speed for a while. Only figures taken in turn, one after the other, are compared here.
 - **The cost of this pass in time**, to the first picture on the dev server, taken in turn: 4.1, 4.1 and 4.0 seconds, against 3.5, 3.6 and 3.4 at the last commit. Building the new parts is 0.2 of the 0.6 seconds. Their shaders and pipelines are most of the rest, and the two changes to loading are 0.1 to 0.2 (4.2, 4.2 and 4.1 with them, against 4.2, 4.0 and 3.9 without).
 - **The cost in frame time**, at high detail in the opening view: the GPU takes 9.4 ms a frame, where it took 8.8.
-- **The light, on a first visit**, in a window on the laptop's own display, which shows 60 frames a second. Two loads with the changes to loading and two without, taken in turn:
+- **The frames shown, on a first visit**, in a window on the laptop's own display, which shows 60 frames a second. These count frames, not the light's movement in them: see "The light, watched" below. Two loads with the changes to loading and two without, taken in turn:
   - Frames that came two or more late: 6 and 6, against 14 and 13.
   - Time the light stood still in all: 0.44 and 0.41 seconds, against 1.03 and 0.95.
   - The longest stop: 0.17 and 0.17 seconds, against 0.30 and 0.27.
   - Pipelines compiling at once: 12 or 13 at most, against 27 to 29.
   - Headless Chrome gave the same figures within a tenth.
-- **The light, on a second visit**, in the same Chrome profile: 3 late frames, the longest 0.09 seconds, with the changes and without.
+- **The frames shown, on a second visit**, in the same Chrome profile: 3 late frames, the longest 0.09 seconds, with the changes and without.
+- **The light, watched.** A script opens the page in a real window at the display's own scale of 1.5, records each picture Chrome shows, and reads the light's angle off it. On the production build, first visits, before the light was made a `div` and after. The two were not taken in turn, but within ten minutes of each other:
+  - Pictures in which the light had moved: 117 of 182 and 139 of 222 before. 181 of 182, 175 of 176 and 184 of 185 after.
+  - Times it stood still for over a tenth of a second: 3 and 5 before, 1, 3 and 1 after.
+  - How long that was in all: 1.27 and 1.85 seconds before. 0.17, 0.37 and 0.15 after.
+  - The longest: 0.95 and 1.20 seconds before, while the caliper was built. 0.17, 0.17 and 0.15 after, which is the first frame's pipelines.
+  - On the dev server, three loads each way taken in turn, read by an earlier cut of the script: the longest was 0.95 to 1.02 seconds before and 0.23 to 0.28 after. That cut also counted a stop at the end that was the wheel showing through the curtain as it faded, not the light.
+- **The light, watched, on a second and a third visit** in one Chrome profile, as a `div`: it never stood still for a tenth of a second. The longest were 0.07 and 0.08 seconds.
 - **The light, with the machine at half speed**, in headless Chrome, one load at a time and not in turn, so these say less:
   - Without the changes, two loads: 12 stops of over a tenth of a second in each, 2.3 and 2.4 seconds in all, the longest 0.44 and 0.58. In one, Chrome judged the page unresponsive for 0.26 seconds.
   - With them as they are committed, one load: 9 such stops, 1.9 seconds in all, the longest 0.76, which was the first frame's pipelines. The page was not judged unresponsive.
@@ -117,7 +130,7 @@ It was asked for because the small parts still looked like a toy's: the caliper 
 
 ### What still stops the light
 
-On a first visit it still stops, for these. A second visit has the first, at 0.09 seconds, and two of the third.
+On a first visit it still stops, for these. A second visit has the first, at 0.09 seconds, and two of the third. Watched, a first visit has one stop that the eye can catch, which is the second of these. The page's own work no longer stops the light at all.
 
 1. **0.1 to 0.2 seconds as the page appears.** Chrome paints the page for the first time, and then makes WebGPU's device, which is one command on the thread that shows frames. Neither is the wheel's.
 2. **0.17 seconds at the first frame, and 0.5 to 0.76 with the machine at half speed.** This is the longest stop left. Babylon makes the pipelines of its post-processes (ambient occlusion, bloom and tone mapping: nine pipelines) in the frame that first needs them, on that thread. It says so where it documents `asynchronousPipelineCreation`: "Other draws (the bounding boxes of occlusion queries, post-processes, sprites, particles...) still create their pipelines synchronously". Its `engine.createRenderPipelineAsync` makes a pipeline ahead of time for a mesh, and nothing public does it for a post-process. Two ways on, neither tried: ask Babylon for it, or draw each post-process once before the first frame, a frame apart, into a target of the same format.
@@ -136,17 +149,18 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 1. **The first picture takes 0.6 seconds longer than before this pass**: about 4 seconds at the machine's best, and 8 to 10 at its worst. The caliper's casting is still the costliest step.
 2. **Very close, the twelve points of a lock nut show lines in the shape of a star round its chamfer.** A visitor comes no nearer than shows it.
 3. **A machine with a fast GPU starts a level low** and climbs in its first seconds: the 4060 starts at high detail and is at ultra within 12 seconds. Its parts are still built at the probe's tier, so nothing is lost once it has climbed. A start that is too low is drawn smoothly while one that is too high is not.
-4. Thought of in this pass and not built: a wheel-speed sensor and its lead, the dots of paint a tyre fitter leaves on a sidewall, and a finer casting for the caliper, whose crowns show their facets from closer than a visitor gets.
+4. **What a second scene could use is still in the wheel's folder**: the fasteners, the seven finishes and the marks (`parts.ts`), and the loop that asks for shaders one part at a time (`stage.ts`). The owner means Mesotes to be a framework, and asked what the helpers can build. None of these was asked to be moved.
+5. Thought of in this pass and not built: a wheel-speed sensor and its lead, the dots of paint a tyre fitter leaves on a sidewall, and a finer casting for the caliper, whose crowns show their facets from closer than a visitor gets.
 
 ### Found, and not the wheel's
 
-- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,794 bytes of script against a budget of 46,080. The last commit sent 46,801, so it failed before this pass.
+- **`landing.spec.ts`, "the page stays inside its performance budget", fails.** The landing page is sent 46,794 bytes of script against a budget of 46,080. The last commit sent 46,801, so it failed before this pass. With the landing page's new section it is sent 46,815. The section's scene was first written with two loops and sent 46,954, so its spokes and bars are written out as markup.
 - `README.md` says of the helpers that "No page of the site uses it yet", three paragraphs above its account of the wheel.
 
 ### Not checked
 
 - No browser other than Chrome.
-- The light was measured, not watched. The traces count the frames Chrome put on the screen, in headless Chrome and in a window. Nobody has yet looked at it with these changes.
+- The owner has not said how the light looks since it was made a `div`. A script has read its angle off the pictures Chrome showed, which is nearer to looking than counting frames was, and is still not a person's eye.
 - Nothing was traced with a slow machine and the old and the new loading taken in turn. The half-speed figures above were taken as the machine happened to slow down.
 - The 4060's figures are from one or three loads each.
 - `geometry.ts` has no automated test. Its changes were looked at on the wheel.
@@ -169,6 +183,8 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 - **A sculpted feature smaller than about one cell comes out ragged**, and so does a land narrower than a cell between two edges. Cell sizes are in `quality.ts`. The upright's chamfers are 4.5 mm for that reason. The caliper and the line's fittings are cut at a fraction of the tier's cell, so theirs can be smaller.
 - **A fillet from `join` swells every face within its reach**, flat ones too. A machined part is better made as levels: outlines filleted in plan, each cut to its height with `chamfer`, and the levels joined sharply with `Math.min`, as the upright is.
 - **Building the wheel holds the main thread for about a second at a time.** On the loading screen only what the compositor can move alone (a CSS rotation, a transition of `transform`) keeps moving, and each step waits for a paint before it starts.
+- **Chrome's compositor does not turn an `svg` element when the display is scaled.** It turns one at a device pixel ratio of 1, and leaves it to the main thread at 1.5. Put the animation on an HTML element about the drawing. A trace taken with the category `devtools.timeline` has an `Animation` event for each animation, and `compositeFailed` on it when the compositor has refused it.
+- **Frames shown are not the light moving.** Headless Chrome, and a window that Playwright has given a viewport, have a device pixel ratio of 1. A context made with `viewport: null` has the display's own. To know what a visitor sees, record what Chrome shows (`Page.startScreencast`) in such a window and read the light's angle off each picture.
 - **One thread of Chrome's GPU process shows every frame of the page and does everything WebGPU asks.** What the wheel asks of it in one go is a stop in all that is on the screen, however the page is animated. A shader costs it 5 to 20 ms to read. A pipeline that Babylon makes in the frame that needs it costs it 20 to 60 ms.
 - **A part asked whether it is ready before the scene has set up its pre-pass is given shaders it is never drawn with.** `stage.ts` calls `scene.prePassRenderer.update()` first, as the scene does. Without it every shader was made twice.
 - **Babylon makes no shaders until its table of reflections is ready** (`scene.environmentBRDFTexture`), and the table's load event fires before it is. `stage.ts` asks it until it says so.

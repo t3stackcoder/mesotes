@@ -2,6 +2,7 @@
 	import type { Component } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { enhance } from '$app/forms';
+	import Detail from '#lib/scenes/Detail.svelte';
 	import Detour from '#lib/scenes/Detour.svelte';
 	import Lanes from '#lib/scenes/Lanes.svelte';
 	import OneDoor from '#lib/scenes/OneDoor.svelte';
@@ -14,8 +15,16 @@
 	let { form }: PageProps = $props();
 
 	// `hue` is the scene colour a section's picture is drawn in; see `data-hue`
-	// in layout.css. Without one, it is drawn in the accent.
-	const benefits: { id: string; heading: string; body: string; Scene: Component; hue?: string }[] = [
+	// in layout.css. Without one, it is drawn in the accent. `link` is the way on
+	// from a section to a page that shows what it says, and a note under it.
+	const benefits: {
+		id: string;
+		heading: string;
+		body: string;
+		Scene: Component;
+		hue?: string;
+		link?: { href: string; label: string; note: string };
+	}[] = [
 		{
 			id: 'speed',
 			heading: 'Pages arrive ready.',
@@ -56,34 +65,20 @@
 			body: 'Only the front door faces the internet. Your data and everything that works on it stay behind it, out of reach.',
 			Scene: OneDoor,
 			hue: 'fuchsia'
-		}
-	];
-
-	// What the 3D helpers in src/lib/webgpu give a scene.
-	const helpers = [
-		{
-			name: 'Tuned to the machine',
-			does: 'A scene measures the graphics hardware it lands on, and holds the most detail that machine can draw in time for every frame.'
 		},
+		// What the 3D helpers in src/lib/webgpu are for. The wheel that was built with them is a
+		// link and nothing more: the engine is fetched by the wheel's own page, so this one stays
+		// as light as it was.
 		{
-			name: 'Parts made in code',
-			does: 'Turned, swept and sculpted shapes with crisp edges. There are no model files to download.'
-		},
-		{
-			name: 'Lettering and materials',
-			does: 'Raised lettering at its true size, carbon weave, rubber and paint, all made on the spot.'
-		},
-		{
-			name: 'Studio light',
-			does: 'A photo studio worked out in the browser, with soft shadows that sharpen where parts touch.'
-		},
-		{
-			name: 'WebGPU, and nothing older',
-			does: "Built on the browser's newest graphics pipeline, with no older mode to hold it back."
-		},
-		{
-			name: 'Sent only when needed',
-			does: 'The 3D engine goes only to the page that uses it, and only to a machine that can run it.'
+			id: 'detail',
+			heading: 'Detail down to the last bolt.',
+			body: "When a product has to be seen from every side, Mesotes draws it on the visitor's own graphics card. Every part is built in the browser, down to the marks stamped on a bolt head, with no model files to download. Each machine gets the most detail it can draw in time for every frame, so a fast one shows more and a slow one still moves smoothly.",
+			Scene: Detail,
+			link: {
+				href: '/wheel',
+				label: 'See a race wheel in 360°',
+				note: 'Drawn with Babylon.js on WebGPU, so it needs a browser that has WebGPU.'
+			}
 		}
 	];
 
@@ -223,7 +218,7 @@
 		</div>
 	</section>
 
-	{#each benefits as { id, heading, body, Scene, hue }, index (id)}
+	{#each benefits as { id, heading, body, Scene, hue, link }, index (id)}
 		<section
 			{id}
 			class="side-by-side grid items-center gap-12 py-24 lg:grid-cols-2 lg:gap-x-20 lg:py-32"
@@ -233,6 +228,16 @@
 					{heading}
 				</h2>
 				<p class="mt-6 max-w-prose text-lg text-ink-muted">{body}</p>
+				{#if link}
+					<!-- The transparent border shows as the button outline in forced-colors mode. -->
+					<a
+						href={link.href}
+						class="mt-10 inline-flex h-11 items-center rounded-md border border-transparent bg-accent px-5 font-medium text-on-accent hover:bg-accent-strong"
+					>
+						{link.label}
+					</a>
+					<p class="mt-3 text-sm text-ink-muted">{link.note}</p>
+				{/if}
 			</div>
 			<div
 				data-scene
@@ -245,39 +250,6 @@
 			</div>
 		</section>
 	{/each}
-
-	<!--
-		The 3D helpers, and the way to the wheel that was built with them. It is a link and nothing
-		more: the engine is fetched by the wheel's own page, so this one stays as light as it was.
-	-->
-	<section id="scenes" class="py-24 lg:py-32">
-		<div class="rise mx-auto max-w-4xl rounded-2xl border border-border bg-surface p-8 sm:p-12">
-			<p class="font-medium tracking-wide text-accent">Babylon.js helpers</p>
-			<h2 class="mt-4 font-display text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
-				3D as real as the web allows.
-			</h2>
-			<p class="mt-6 max-w-prose text-lg text-ink-muted">
-				Mesotes carries a set of helpers for Babylon.js. They build detailed 3D scenes in the
-				browser, and tune each one to the machine of whoever is watching.
-			</p>
-			<ul class="mt-10 grid gap-x-12 gap-y-8 sm:grid-cols-2">
-				{#each helpers as { name, does } (name)}
-					<li>
-						<strong class="block font-medium">{name}</strong>
-						<span class="mt-1 block text-ink-muted">{does}</span>
-					</li>
-				{/each}
-			</ul>
-			<!-- The transparent border shows as the button outline in forced-colors mode. -->
-			<a
-				href="/wheel"
-				class="mt-10 inline-flex h-11 items-center rounded-md border border-transparent bg-accent px-5 font-medium text-on-accent hover:bg-accent-strong"
-			>
-				See a race wheel in 360°
-			</a>
-			<p class="mt-3 text-sm text-ink-muted">It needs a browser with WebGPU.</p>
-		</div>
-	</section>
 
 	<!--
 		The stack itself, live: the form asks the API, and the answer says where it

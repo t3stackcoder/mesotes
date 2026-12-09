@@ -107,23 +107,29 @@
 							{/each}
 						</g>
 					</svg>
-					<!-- A light goes round the tyre. -->
-					<svg
-						viewBox="0 0 120 120"
-						fill="none"
-						stroke="currentColor"
-						aria-hidden="true"
-						class="glint absolute inset-0"
-					>
-						<circle
-							cx="60"
-							cy="60"
-							r="54"
-							stroke-width="7"
-							stroke-linecap="round"
-							stroke-dasharray="52 288"
-						/>
-					</svg>
+					<!--
+						A light goes round the tyre. What turns is a box about the drawing, and not the
+						drawing: on a display that is scaled, the browser turns an svg element only when the
+						page is free to, and the light then stands still while the wheel is built.
+					-->
+					<div class="glint absolute inset-0">
+						<svg
+							viewBox="0 0 120 120"
+							fill="none"
+							stroke="currentColor"
+							aria-hidden="true"
+							class="size-full"
+						>
+							<circle
+								cx="60"
+								cy="60"
+								r="54"
+								stroke-width="7"
+								stroke-linecap="round"
+								stroke-dasharray="52 288"
+							/>
+						</svg>
+					</div>
 				</div>
 				<p role="status" class="text-sm tracking-wide">{loading.step}…</p>
 				<div class="track h-px w-44">
