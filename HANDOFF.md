@@ -29,6 +29,11 @@ Four passes are committed on `main`: the first version (`f5aed5d`), a second tha
 - In `apps/web/src/routes/wheel`: `disc.ts`, `rim.ts`, `stage.ts`, `tyre.ts`.
 - Changed: this file.
 
+**A sixth change is on `main` too**, in the commit after `8fc308f`. The owner marked, on a picture taken from behind, five fasteners that did not look as real as the caliper's bolts and the banjo's: the nuts on the upright's three joints and on the two pad pins. They asked that these match the others, with lettering where it belongs, and the same for what is on the other side.
+
+- It changed, in `apps/web/src/routes/wheel`: `caliper.ts`, `parts.ts`, `upright.ts`.
+- Changed: this file.
+
 ### What the second pass did
 
 - **Lighting.** A second softbox and a second shadowed lamp stand behind the wheel, opposite the key, so the disc's back and the upright are lit from behind and nothing shines through the brake. A lamp puts no highlight on lacquer, which mirrors the softboxes already. The floor is brightest under the wheel and falls away into the dark. The rubber is darker and its sidewall smoother.
@@ -133,7 +138,22 @@ The report names four changes, in the order of what each would gain, and gives a
 - The band the pads sweep is as rough as it was, 0.45, and the margins either side of it are rougher, 0.7, as well as darker. This is a second use of `finish`.
 - **Face on, the iron is still close to one tone, and no card will change that.** For scored metal Babylon bends the normal toward the eye across the scoring before it looks up the room (`getAnisotropicBentNormals` in its shaders). Seen along its axis, a face scored in rings then mirrors nearly one spot of the room all over: by that function, within 1.3° from where the opening view stands, where a plain face would span 13°. At 180° the iron stands apart from the upright and from its own darker margins, and has a faint gradient, and that is all.
 
+### What the sixth change did
+
+**Why the five did not match.** Each was a plated nut on a stainless washer round the plain end of a stainless stud: three bright metals, with nothing written on any of them. From where a visitor stands they were white buttons beside the caliper's bolts, which are one warm grey with a dark ring of writing. The lock nut's points were low, and its collar and the stud's end made a stack of narrow rings.
+
+- **A flange nut** (`flangeNut` in `parts.ts`). It is forged as a twelve-point bolt's head is, and `boltHead` and it share their rings (`wrenchedRings`). Its top face is flat from its points in to its thread, which is where it is stamped. `flangeNutStroke` gives the way a stripe runs over it, as `lockNutStroke` does for a lock nut.
+- **The joints** (`upright.ts`). The washer, the nut and the pin are titanium. The nut is stamped `MES  TI  M10 x 1.5`. The pin stands 4.5 mm out of the nut, with two turns of its thread showing, and has a socket in its end for the key that holds it (`threadedEnd`, given a `key`). The stripe is as it was, and begins clear of the socket.
+- **The pad pins** (`caliper.ts`). Each is a titanium bolt. Its head, on the side the wheel shows, has twelve points and a flange, and is stamped `MES  TI-6AL-4V`, as the bolts that hold the caliper on are. Its nut is a flange nut stamped `MES  TI  M6 x 1.0`. They have no stripe: a pad pin comes out at every change of pads.
+- **`lockNut` is now the axle's nut alone**, which was not marked and is as it was. `buttonScrew` is gone, since nothing used it.
+- **`threadedEnd` is a `fastener`**, where it was a turned profile, so that its end can have a socket.
+
 ### What passed on the last run
+
+After the sixth change:
+
+- `pnpm check` and `pnpm build` in `apps/web`. No unused import or local in the wheel's folder, by `tsc --noUnusedLocals`.
+- By eye, in headless Chrome on the 4060 at ultra detail, in still pictures of 1200×900, each taken before the change as well: the wheel from behind and from in front, and, closer than a visitor gets, a caliper bolt, each joint's nut, a pad pin's nut and its head, straight on and from the side.
 
 After the fifth pass:
 
@@ -209,6 +229,7 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 7. **A spoke's foot is as bright as the spoke where it lies down on the bore**, and the bore mirrors a third as much of the room. From in front the foot reads as a fillet that catches the light. From under the wheel and behind, where a visitor's camera does not go, its edge shows as a lip.
 8. **The weave of a spoke's foot and the weave of the barrel meet at an angle** along the foot's edge. They are two parts with two layups, as they were. The report asked that the fibre follow the turn, and it does, up to that edge.
 9. **Views from behind are a little darker** than before the fifth pass, since the card there is a third as wide. Nothing was added to make up for it.
+10. **The upright's three arms end where the car's suspension and steering would begin, and each joint's nut holds nothing.** Its stud stands on the arm's face and stops there: the arm's end is solid, and no joint is modelled. The stud also runs along the axle, which no suspension joint does, so a real joint would mean reshaping the arms' ends. The owner asked what the nuts do, was told this, and chose to leave them.
 
 ### Found, and not the wheel's
 
@@ -217,6 +238,7 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 
 ### Not checked
 
+- **The sixth change.** The owner looked at it in their own Chrome, on the local Docker stack rebuilt from the working tree, and said the nuts look great. The agent looked at it on the 4060 only, at the tier the probe gives it. `pnpm test:e2e` was not run after it: no test draws the wheel. What its three new marks cost in time to the first picture was not measured.
 - **The owner has not looked at the fifth pass.** Its checks were made by the agent that did the work, on still pictures. The report asks that the wheel be turned slowly from 315° through 0°, and that the highlight be watched as it crosses the disc. Stills at steps of 15° to 25° stand in for both.
 - The fifth pass was looked at on the 4060 only. The Radeon was not used.
 - What the fifth pass costs in time to the first picture was not measured against the commit before it. On the dev server the first picture came after 7.5 to 9.7 seconds over a dozen loads, with other work running on the machine. It adds 40 points around each spoke where there were 20 and 16 rings along it, a picture of 128 texels a side for the floor, and two small pictures of roughness.

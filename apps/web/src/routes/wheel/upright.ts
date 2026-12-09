@@ -7,9 +7,9 @@ import { EAR_BACK, LUG_ALONG, LUG_BACK, LUG_OUT, PLACE } from './caliper.ts';
 import {
 	capScrew,
 	copies,
+	flangeNut,
+	flangeNutStroke,
 	LETTERS,
-	lockNut,
-	lockNutStroke,
 	stamped,
 	threadedEnd,
 	TURN,
@@ -242,17 +242,26 @@ export function createUpright(build: Build, raised: number) {
 		})
 	);
 
-	// On the pin of each joint, a washer and a lock nut, with the pin's threaded end through it,
-	// and a stripe of lacquer from the pin over the nut and the washer onto the arm, on the side
-	// away from the axle. A joint is given by where it is, where the back of its arm lies, and how
-	// far from the pin that face is flat.
-	const [WASHER, WASHER_OUT, PIN, PIN_OUT] = [0.002, 0.0115, 0.0125, 0.005];
+	// On the pin of each joint, a washer and a flange nut, with the pin's threaded end through it,
+	// all of titanium, as the caliper's bolts are. The pin has a socket in its end for the key that
+	// holds it while the nut is tightened. A stripe of lacquer runs from the pin over the nut and
+	// the washer onto the arm, on the side away from the axle. A joint is given by where it is,
+	// where the back of its arm lies, and how far from the pin that face is flat.
+	const [WASHER, WASHER_OUT, PIN, PIN_OUT, KEY] = [0.002, 0.0115, 0.014, 0.005, 0.002];
 	const JOINT_NUT = { flat: 0.0075, height: 0.0095, bore: PIN_OUT, flange: 0.0105 };
 	const jointWasher = washer('joint washer', scene, WASHER_OUT, WASHER);
-	const jointNut = lockNut('joint nut', scene, JOINT_NUT);
-	const jointPin = threadedEnd('joint pin', scene, PIN_OUT, PIN, 0.0015);
-	jointWasher.material = jointPin.material = finish.stainless;
-	jointNut.material = finish.plated;
+	const jointNut = flangeNut('joint nut', scene, JOINT_NUT);
+	const jointPin = threadedEnd('joint pin', scene, PIN_OUT, PIN, 0.0015, KEY);
+	jointWasher.material = jointNut.material = jointPin.material = finish.titanium;
+	// The nut's maker, metal and thread are stamped around its face.
+	const jointMark = stamped(
+		build,
+		'joint nut mark',
+		'titanium',
+		'MES  TI  M10 x 1.5',
+		[JOINT_NUT.flat - 0.0002, PIN_OUT + 0.0007],
+		JOINT_NUT.height
+	);
 	const joints: [end: number[], back: number, flat: number][] = [
 		[UPPER, EYE_BACK, EYE - STEP],
 		[LOWER, EYE_BACK, EYE - STEP],
@@ -263,11 +272,12 @@ export function createUpright(build: Build, raised: number) {
 			`joint stripe ${index + 1}`,
 			scene,
 			[
-				[0.001, WASHER + PIN],
+				// It begins clear of the socket's mouth.
+				[KEY * 1.3, WASHER + PIN],
 				[PIN_OUT - 0.0014, WASHER + PIN],
 				[PIN_OUT + 0.0001, WASHER + PIN - 0.0012],
 				[PIN_OUT + 0.0001, WASHER + JOINT_NUT.height],
-				...lockNutStroke(JOINT_NUT).map(([out, along]): [number, number] => [out, along + WASHER]),
+				...flangeNutStroke(JOINT_NUT).map(([out, along]): [number, number] => [out, along + WASHER]),
 				[WASHER_OUT - 0.0006, WASHER],
 				[WASHER_OUT, WASHER - 0.0006],
 				[WASHER_OUT, 0],
@@ -279,11 +289,14 @@ export function createUpright(build: Build, raised: number) {
 		stripe.material = finish.marker;
 		return stripe;
 	});
-	const fastened = [jointWasher, jointNut, jointPin].flatMap((part) =>
+	const fastened = [jointWasher, jointNut, jointMark, jointPin].flatMap((part) =>
 		copies(part, joints, (copy, [[x, y], back]) => {
 			copy.position.set(x, y, back + (part === jointWasher ? 0 : WASHER));
-			// A point of the nut is at angle 0, and the stripe runs down between two.
-			if (part === jointNut) copy.rotation.z = Math.atan2(y, x) + TURN / 24;
+			// A point of the nut is at angle 0, and the stripe runs down between two. The writing on
+			// the nut breaks at angle 0, and the stripe crosses it there.
+			const away = Math.atan2(y, x);
+			if (part === jointNut) copy.rotation.z = away + TURN / 24;
+			if (part === jointMark) copy.rotation.z = away;
 		})
 	);
 	joints.forEach(([[x, y], back], index) => {

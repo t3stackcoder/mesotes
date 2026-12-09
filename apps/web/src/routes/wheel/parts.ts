@@ -23,13 +23,13 @@ export const LETTERS = 'Wheel lettering';
 
 /** The bare metals of the wheel's small parts. No two kinds of fastener on a car are plated alike. */
 const METALS = {
-	/** Stainless steel as it leaves the lathe: hose ends, pins and pipes. */
+	/** Stainless steel as it leaves the lathe: hose ends, pipes and springs. */
 	stainless: { colour: [0.56, 0.57, 0.58], roughness: 0.3, brushed: 0.5 },
 	/** Steel plated with zinc and nickel, a duller and bluer grey: nuts, washers and brackets. */
 	plated: { colour: [0.36, 0.38, 0.41], roughness: 0.42 },
 	/** Steel blacked in oxide: screws. */
 	black: { colour: [0.035, 0.035, 0.04], roughness: 0.42 },
-	/** Titanium, a warm grey: what holds the wheel and the caliper on. */
+	/** Titanium, a warm grey: what holds the wheel, the caliper, its pads and the suspension's joints. */
 	titanium: { colour: [0.42, 0.39, 0.36], roughness: 0.28, brushed: 0.5 },
 	/** The soft copper of a washer that seals by being crushed. */
 	copper: { colour: [0.9, 0.52, 0.38], roughness: 0.38 },
@@ -256,23 +256,30 @@ export function fastener(name: string, scene: Scene, rings: Ring[], around = ARO
 	);
 }
 
+/** What a spanner takes hold of: its flats, how tall it is, its washer's radius, and how many points it has. */
+type Wrenched = { flat: number; height: number; flange?: number; points?: 6 | 12 };
+
 /**
- * The head of a bolt, `height` tall, with six flats or twelve points for a spanner. With
- * `flange`, it stands on a washer of that radius, forged in one piece with it.
+ * The rings of a bolt's head, or of a nut forged as one is, from the edge of its foot to the edge
+ * of its top face. With `flange`, it stands on a washer of that radius, forged in one piece with it.
  */
-export function boltHead(
-	name: string,
-	scene: Scene,
-	{ flat, height, flange, points = 6 }: { flat: number; height: number; flange?: number; points?: 6 | 12 }
-) {
+function wrenchedRings({ flat, height, flange, points = 6 }: Wrenched): Ring[] {
 	const edge = outline(flat, points);
 	const foot = flange ? height * 0.24 : 0;
-	return fastener(name, scene, [
-		circle(0, 0),
+	return [
 		...(flange ? [circle(flange, 0), circle(flange, foot * 0.45), circle(edge(0) * 1.04, foot)] : []),
 		(angle) => [edge(angle), foot],
 		(angle) => [edge(angle), height - (edge(angle) - flat) * FALL],
-		circle(flat, height),
+		circle(flat, height)
+	];
+}
+
+/** The head of a bolt, `height` tall, with six flats or twelve points for a spanner. */
+export function boltHead(name: string, scene: Scene, size: Wrenched) {
+	const { flat, height } = size;
+	return fastener(name, scene, [
+		circle(0, 0),
+		...wrenchedRings(size),
 		// The middle of the head is dimpled, as it leaves the forge: a shallow bowl.
 		...[1, 0.75, 0.5, 0.25, 0].map((part) => circle(flat * 0.58 * part, height - flat * 0.1 * (1 - part * part)))
 	]);
@@ -320,24 +327,6 @@ export function capScrew(name: string, scene: Scene, radius: number, height: num
 	);
 }
 
-/** The head of a button screw: a low dome with a socket in its top. */
-export function buttonScrew(name: string, scene: Scene, radius: number, height: number) {
-	const flat = radius * 0.38;
-	const mouth = outline(flat)(0) * 1.08;
-	const rim = height * 0.12;
-	return fastener(name, scene, [
-		circle(radius, 0),
-		circle(radius, rim),
-		...[0.25, 0.5, 0.75].map((part) =>
-			circle(
-				mouth + (radius - mouth) * Math.cos((part * Math.PI) / 2),
-				rim + (height - rim) * Math.sin((part * Math.PI) / 2)
-			)
-		),
-		...socket(flat, height, height * 0.6)
-	]);
-}
-
 /**
  * A hexagonal nut, `height` tall, with the corners of both its faces turned off. What it is
  * screwed onto comes through its top, `bore` from the axis.
@@ -356,11 +345,30 @@ export function nut(name: string, scene: Scene, flat: number, height: number, bo
 	]);
 }
 
-/** A lock nut's size: its flats, how tall it is, what it is screwed onto, and its washer's radius. */
-export type LockNut = { flat: number; height: number; bore: number; flange: number };
+/** A twelve-point nut's size: its flats, how tall it is, what it is screwed onto, and its washer's radius. */
+export type FlangedNut = { flat: number; height: number; bore: number; flange: number };
+
+/** The rings of a flange nut, from its foot to the mouth of its thread. */
+function flangeNutRings({ bore, ...size }: FlangedNut): Ring[] {
+	const bevel = size.flat * 0.06;
+	return [
+		circle(bore, 0),
+		...wrenchedRings({ ...size, points: 12 }),
+		circle(bore + bevel, size.height),
+		circle(bore, size.height - bevel)
+	];
+}
+
+/**
+ * A nut forged as a twelve-point bolt's head is, standing on a washer in one piece with it. Its
+ * top face is flat from its points in to its thread, which is where its maker stamps it. What it
+ * is screwed onto comes through its top.
+ */
+export const flangeNut = (name: string, scene: Scene, size: FlangedNut) =>
+	fastener(name, scene, flangeNutRings(size));
 
 /** The rings of a lock nut, from its foot to the mouth of its thread. */
-function lockNutRings({ flat, height, bore, flange }: LockNut): Ring[] {
+function lockNutRings({ flat, height, bore, flange }: FlangedNut): Ring[] {
 	const edge = outline(flat, 12);
 	const [foot, shoulder] = [height * 0.18, height * 0.66];
 	const collar = flat * 0.9;
@@ -388,18 +396,20 @@ function lockNutRings({ flat, height, bore, flange }: LockNut): Ring[] {
  * one piece with them, and above them a plain collar, which is squeezed a little out of round to
  * grip the thread. What it is screwed onto comes through its top.
  */
-export const lockNut = (name: string, scene: Scene, size: LockNut) => fastener(name, scene, lockNutRings(size));
+export const lockNut = (name: string, scene: Scene, size: FlangedNut) => fastener(name, scene, lockNutRings(size));
 
 /**
- * The way a stripe of lacquer runs over a lock nut (see `witness`): from the mouth of its thread,
- * down between two of its points, to the foot of its washer. A point is at angle 0, so the nut is
- * turned a twenty-fourth of a turn under the stripe.
+ * The way a stripe of lacquer runs over a twelve-point nut (see `witness`), given the nut's rings:
+ * from the mouth of its thread, down between two of its points, to the foot of its washer. A
+ * point is at angle 0, so the nut is turned a twenty-fourth of a turn under the stripe.
  */
-export const lockNutStroke = (size: LockNut): ProfilePoint[] =>
-	lockNutRings(size)
+const strokeOver = (rings: Ring[]): ProfilePoint[] =>
+	rings
 		.slice(1, -1)
 		.reverse()
 		.map((ring) => ring(TURN / 24));
+export const lockNutStroke = (size: FlangedNut) => strokeOver(lockNutRings(size));
+export const flangeNutStroke = (size: FlangedNut) => strokeOver(flangeNutRings(size));
 
 /**
  * The face a cutter leaves on a painted casting, under what is bolted to it: a ring of bare metal
@@ -474,15 +484,22 @@ export function thread(radius: number, from: number, to: number, pitch: number):
 	]);
 }
 
-/** The threaded end of a bolt or a stud, standing `length` out of what it comes through, with its end turned off. */
-export function threadedEnd(name: string, scene: Scene, radius: number, length: number, pitch: number) {
+/**
+ * The threaded end of a bolt or a stud, standing `length` out of what it comes through, with its
+ * end turned off. With `key`, a socket of those flats is sunk in its end, for the key that holds
+ * a stud still while its nut is tightened.
+ */
+export function threadedEnd(name: string, scene: Scene, radius: number, length: number, pitch: number, key?: number) {
 	const root = radius - 0.55 * pitch;
-	return revolve(
-		name,
-		scene,
-		[...thread(radius, 0, length - pitch, pitch), [root, length - pitch * 0.4], [root - pitch * 0.4, length], [0, length]],
-		{ segments: AROUND }
-	);
+	const side: ProfilePoint[] = [
+		...thread(radius, 0, length - pitch, pitch),
+		[root, length - pitch * 0.4],
+		[root - pitch * 0.4, length]
+	];
+	return fastener(name, scene, [
+		...side.map(([out, along]) => circle(out, along)),
+		...(key ? socket(key, length, 2 * key) : [circle(0, length)])
+	]);
 }
 
 /**

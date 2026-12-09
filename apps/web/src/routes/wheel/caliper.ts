@@ -12,12 +12,11 @@ import { FACES, MIDDLE, PAD } from './disc.ts';
 import {
 	aim,
 	boltHead,
-	buttonScrew,
 	circle,
 	copies,
 	fastener,
+	flangeNut,
 	LETTERS,
-	lockNut,
 	nut,
 	outline,
 	socket,
@@ -366,9 +365,9 @@ export function createCaliper(build: Build) {
 		return [lining, backing];
 	});
 
-	// A pin across each window holds the pads in: a button screw's head on the outer half's band,
-	// and a nut on the pin's threaded end at the inner half's. The way out from the axle where a
-	// pin is leans along the caliper.
+	// A pin across each window holds the pads in: a titanium bolt, as those that hold the caliper on
+	// are. Its twelve-point head stands on the outer half's band, and a flange nut on its threaded
+	// end at the inner half's. The way out from the axle where a pin is leans along the caliper.
 	const pinned = [-1, 1].map((side) => {
 		const lean = Math.asin((side * PIN_ALONG) / PIN_OUT);
 		return { side, lean, x: PIN_OUT * Math.sin(lean), y: PIN_OUT * Math.cos(lean) };
@@ -382,17 +381,30 @@ export function createCaliper(build: Build) {
 		],
 		{ segments: 16 }
 	);
-	const pinHead = buttonScrew('pad pin head', scene, 0.0052, 0.0031);
-	const pinNut = lockNut('pad pin nut', scene, { flat: 0.0042, height: 0.0056, bore: 0.003, flange: 0.0066 });
-	const pinEnd = threadedEnd('pad pin end', scene, 0.003, 0.0076, 0.001);
+	const PIN_HEAD = 0.005;
+	const PIN_NUT = { flat: 0.0049, height: 0.0052, bore: 0.003, flange: 0.007 };
+	const pinHead = boltHead('pad pin head', scene, { flat: 0.0042, height: PIN_HEAD, flange: 0.0062, points: 12 });
+	const pinNut = flangeNut('pad pin nut', scene, PIN_NUT);
+	const pinEnd = threadedEnd('pad pin end', scene, PIN_NUT.bore, 0.0078, 0.001);
+	// Stamped around the head are its maker and its metal, and around the nut's face its thread as well.
+	const headMark = stamped(build, 'pad pin head mark', 'titanium', 'MES  TI-6AL-4V', [0.004, 0.0025], PIN_HEAD, {
+		height: 0.00062
+	});
+	const nutMark = stamped(
+		build,
+		'pad pin nut mark',
+		'titanium',
+		'MES  TI  M6 x 1.0',
+		[PIN_NUT.flat - 0.0002, PIN_NUT.bore + 0.0004],
+		PIN_NUT.height
+	);
 	// The paint is faced off the band under each, so that it seats on metal.
 	const headSeat = spotFace('pad pin head seat', scene, 0.0068, 0.0025);
 	const nutSeat = spotFace('pad pin nut seat', scene, 0.0076, 0.003);
-	for (const part of [pin, pinHead, pinEnd]) part.material = finish.stainless;
-	pinNut.material = finish.plated;
+	for (const part of [pin, pinHead, pinNut, pinEnd]) part.material = finish.titanium;
 	headSeat.material = nutSeat.material = finish.aluminium;
-	const pins = [pin, pinHead, headSeat, pinNut, pinEnd, nutSeat].flatMap((part) => {
-		const front = part === pinHead || part === headSeat;
+	const pins = [pin, pinHead, headMark, headSeat, pinNut, nutMark, pinEnd, nutSeat].flatMap((part) => {
+		const front = part === pinHead || part === headMark || part === headSeat;
 		return copies(part, pinned, (copy, { x, y }) => {
 			copy.position.set(x, y, front ? MIDDLE - BAND : part === pin ? MIDDLE : MIDDLE + BAND);
 			if (front) copy.rotation.x = Math.PI;
