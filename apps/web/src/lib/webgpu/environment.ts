@@ -12,20 +12,26 @@ type Triple = [number, number, number];
 
 /** The direction from the scene to the key light: overhead, in front and to the left. */
 export const KEY_LIGHT = new Vector3(-0.5, 1, -0.6).normalize();
+/** The direction to the light that answers it from behind: the key, half a turn about the scene. */
+export const BACK_LIGHT = new Vector3(0.5, 1, 0.6).normalize();
 
 /**
- * The studio's lights, as a photographer would set them for a product: a key softbox, a strip
- * light behind on each side to draw the edges, a dim fill, and a broad dim card in front, which
- * is what a face turned to the camera mirrors. `toward` is the direction from the
- * scene to the light. `width` and `height` are the tangents of half the angles it spans.
- * `radiance` is linear, where 1 is paper white.
+ * The studio's lights, as a photographer would set them for a subject that is walked around: a
+ * key softbox in front and a cooler one behind, so that whichever side is looked at, one lights
+ * it and the other draws its far edge. A strip light stands at each side, for the edges that
+ * face neither. A dim fill and a broad dim card are in front, and a card is behind: the cards
+ * are what a face turned to the camera mirrors. `toward` is the direction from the scene to the
+ * light. `width` and `height` are the tangents of half the angles it spans. `radiance` is
+ * linear, where 1 is paper white.
  */
 const SOFTBOXES: { toward: Triple; width: number; height: number; radiance: Triple }[] = [
 	{ toward: KEY_LIGHT.asArray(), width: 0.55, height: 0.4, radiance: [15, 14.4, 13.5] },
-	{ toward: [1, 0.3, 0.4], width: 0.09, height: 0.9, radiance: [8.1, 8.5, 9] },
-	{ toward: [-1, 0.3, 0.5], width: 0.09, height: 0.9, radiance: [5.4, 5.7, 6] },
+	{ toward: BACK_LIGHT.asArray(), width: 0.55, height: 0.4, radiance: [9, 9.3, 9.8] },
+	{ toward: [1, 0.25, 0], width: 0.12, height: 0.9, radiance: [8.1, 8.5, 9] },
+	{ toward: [-1, 0.25, 0], width: 0.12, height: 0.9, radiance: [8.1, 8.5, 9] },
 	{ toward: [0.6, 0.3, -1], width: 0.5, height: 0.35, radiance: [2.5, 2.5, 2.5] },
-	{ toward: [0, -0.05, -1], width: 1.5, height: 0.7, radiance: [1.1, 1.1, 1.1] }
+	{ toward: [0, -0.05, -1], width: 1.5, height: 0.7, radiance: [2, 2, 2] },
+	{ toward: [0, -0.05, 1], width: 1.5, height: 0.7, radiance: [2, 2, 2] }
 ];
 
 /**

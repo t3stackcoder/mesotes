@@ -15,7 +15,7 @@ export type Quality = {
 	/** 4x multisampling. Without it, edges are smoothed by a cheaper screen-space pass. */
 	multisampling: boolean;
 	shadowMapSize: number;
-	/** Shadows that sharpen where a caster touches the ground and soften away from it. */
+	/** A key lamp's shadow that sharpens where a caster touches the ground and softens away from it. */
 	contactHardening: boolean;
 	/** Samples per pixel of ambient occlusion, or 0 for none. */
 	occlusionSamples: number;

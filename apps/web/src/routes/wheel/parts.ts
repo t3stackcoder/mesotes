@@ -3,7 +3,7 @@ import '@babylonjs/core/Meshes/instancedMesh.js';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
+import { lattice, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
 import { createSheet } from '#lib/webgpu/lettering.ts';
 import type { Quality } from '#lib/webgpu/quality.ts';
 
@@ -44,7 +44,8 @@ export function around(part: Mesh, count: number, first = 0): AbstractMesh[] {
 
 /**
  * A cylinder along the axle's direction, `radius` from it at angle 0, centred at `along`. With
- * `sides`, it is a bolt head or a nut with that many flats.
+ * `sides`, it is a bolt head or a nut with that many flats, `diameter` across its corners, which
+ * are turned off at both faces as a nut's are.
  */
 export function stud(
 	name: string,
@@ -54,10 +55,34 @@ export function stud(
 	[diameter, height]: [number, number],
 	sides?: number
 ) {
-	const cylinder = CreateCylinder(name, { diameter, height, tessellation: sides ?? 24 }, scene);
-	if (sides) cylinder.convertToFlatShadedMesh();
-	cylinder.rotation.x = Math.PI / 2;
-	cylinder.position.set(radius, 0, along);
-	cylinder.bakeCurrentTransformIntoVertices();
-	return cylinder;
+	if (!sides) {
+		const cylinder = CreateCylinder(name, { diameter, height, tessellation: 24 }, scene);
+		cylinder.rotation.x = Math.PI / 2;
+		cylinder.position.set(radius, 0, along);
+		cylinder.bakeCurrentTransformIntoVertices();
+		return cylinder;
+	}
+	// Each face is flat out to the circle that touches the flats, and falls away from there to the
+	// corners: a little more steeply than a nut's 30 degrees, so that its edge is kept (see CREASE).
+	const [STEPS, FALL] = [8, 0.7];
+	const flat = (diameter / 2) * Math.cos(Math.PI / sides);
+	// Rows go around, a corner at every `STEPS`. Columns go from the middle of one face, out over
+	// its turned edge, along the flat and in to the middle of the other face.
+	return lattice(
+		name,
+		scene,
+		sides * STEPS,
+		6,
+		(row, column) => {
+			const edge = flat / Math.cos((((row % STEPS) / STEPS - 0.5) * TURN) / sides);
+			const out = [0, flat, edge, edge, flat, 0][column];
+			const up = (column < 3 ? -1 : 1) * (height / 2 - Math.max(out - flat, 0) * FALL);
+			const angle = (row / (sides * STEPS)) * TURN;
+			return {
+				position: [radius + out * Math.cos(angle), out * Math.sin(angle), along + up],
+				uv: [0, 0]
+			};
+		},
+		true
+	);
 }

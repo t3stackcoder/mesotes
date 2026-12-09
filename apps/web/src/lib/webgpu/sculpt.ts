@@ -92,9 +92,9 @@ export function sculpt(
 		}
 	}
 
-	/** The way the surface faces at a point on it or near it: the way the distance grows. */
+	/** The way the surface faces at a point on it: the way the distance grows. */
 	const facing = (x: number, y: number, z: number, into: number[], at: number) => {
-		const NUDGE = 5e-5;
+		const NUDGE = 1e-7;
 		const here = solid(x, y, z);
 		const dx = solid(x + NUDGE, y, z) - here;
 		const dy = solid(x, y + NUDGE, z) - here;
@@ -116,9 +116,23 @@ export function sculpt(
 		if (at < 0) {
 			at = crossings.length;
 			crossingOf[from * 3 + axis] = at;
-			const [near, far] = [distances[from], distances[from + stride[axis]]];
 			const place = [min[0] + i * cell, min[1] + j * cell, min[2] + k * cell];
-			place[axis] += (near / (near - far)) * cell;
+			const start = place[axis];
+			// The stretch of the edge that the crossing is on: where each end is along the edge,
+			// and the distance there. Where the edge meets one face of the solid, the distance
+			// changes evenly along it, and the crossing is where a straight line between the ends
+			// says. Beside an edge of the solid it is not, so the stretch is narrowed until it is, by
+			// that line and by halves in turn.
+			let [low, high] = [0, 1];
+			let [atLow, atHigh] = [distances[from], distances[from + stride[axis]]];
+			for (let step = 0; step < 12; step++) {
+				const along = step % 2 ? (low + high) / 2 : low + ((high - low) * atLow) / (atLow - atHigh);
+				place[axis] = start + along * cell;
+				const here = solid(place[0], place[1], place[2]);
+				if (Math.abs(here) < cell * 1e-3) break;
+				if (here < 0 === atLow < 0) [low, atLow] = [along, here];
+				else [high, atHigh] = [along, here];
+			}
 			crossings.push(place[0], place[1], place[2], 0, 0, 0);
 			facing(place[0], place[1], place[2], crossings, at + 3);
 		}
@@ -134,14 +148,16 @@ export function sculpt(
 	const quads: number[] = [];
 	// The groups of ways the surface faces at each vertex (see below). A vertex whose crossings
 	// agree has one group, their sum. One whose crossings don't is on an edge of the solid, or on
-	// a bend too tight for its cube, and its groups are found once the faces are known.
+	// a bend too tight for its cube. Its groups are found once the faces are known, from its
+	// cube's crossings, which are kept for it.
 	const groups: number[][] = [];
-	const edged: boolean[] = [];
+	const edged: (number[] | undefined)[] = [];
 	const AGREE = Math.cos(CREASE / 2);
 	const cubes = [nx - 1, ny - 1, nz - 1];
 	const vertexOf = new Int32Array(cubes[0] * cubes[1] * cubes[2]);
 	const step = [1, cubes[0], cubes[0] * cubes[1]];
 	const corner = new Float32Array(8);
+	const met: number[] = [];
 	// How strongly a vertex is held to the middle of its cube's crossings, where the planes leave
 	// it free: all of it on a flat face, and along the edge on an edge.
 	const HOLD = 0.06;
@@ -175,6 +191,7 @@ export function sculpt(
 				let count = 0;
 				let first = 0;
 				let agreed = true;
+				met.length = 0;
 				for (let c = 0; c < 8; c++) {
 					for (let axis = 0; axis < 3; axis++) {
 						const other = c | (1 << axis);
@@ -187,6 +204,7 @@ export function sculpt(
 						const fy = crossings[at + 4];
 						const fz = crossings[at + 5];
 						if (count === 0) first = at;
+						met.push(at);
 						agreed &&=
 							fx * crossings[first + 3] + fy * crossings[first + 4] + fz * crossings[first + 5] >
 							AGREE;
@@ -232,7 +250,7 @@ export function sculpt(
 				const cube = i + cubes[0] * (j + cubes[1] * k);
 				vertexOf[cube] = points.length / 3;
 				groups.push(agreed ? [sx, sy, sz, sx, sy, sz, -1] : []);
-				edged.push(!agreed);
+				edged.push(agreed ? undefined : [...met]);
 				const at = [i, j, k];
 				// An edge of the solid may pass just outside a cube that both of its faces cross, and
 				// the vertex follows it there. But planes that are nearly parallel meet far away, so
@@ -245,7 +263,10 @@ export function sculpt(
 				for (let axis = 0; axis < 3; axis++) {
 					const [u, v] = [(axis + 1) % 3, (axis + 2) % 3];
 					if (corner[0] < 0 === corner[1 << axis] < 0 || at[u] === 0 || at[v] === 0) continue;
-					quads.push(cube, cube - step[u], cube - step[u] - step[v], cube - step[v]);
+					// The four cubes around the edge, in the order that turns about the way out of
+					// the solid.
+					const [next, last] = corner[0] < 0 ? [step[u], step[v]] : [step[v], step[u]];
+					quads.push(cube, cube - next, cube - next - last, cube - last);
 				}
 			}
 		}
@@ -256,13 +277,11 @@ export function sculpt(
 	//
 	// The surface faces the way the distance grows. That is asked of the solid and not worked
 	// out from the mesh, so a part is shaded as finely as it was described however coarsely it is
-	// cut. At a vertex on an edge it is asked a little way into each triangle from the vertex, so
-	// that the faces either side of the edge get different answers. The answers are gathered into
-	// groups that agree to within the crease angle, seven numbers a group: the first answer, the
-	// sum of them all, and the vertex the group becomes.
-	const INTO = 0.2;
+	// cut. At a vertex on an edge, each triangle lies on one of the faces that meet there, and
+	// takes the way the surface faces at the crossing that best agrees with the way the triangle
+	// itself faces. Those are gathered into groups that agree to within the crease angle, seven
+	// numbers a group: the first of them, the sum of them all, and the vertex the group becomes.
 	const corners: number[] = [];
-	const answer = [0, 0, 0];
 	/** How far from the surface the middle of the line between two vertices is. */
 	const off = (a: number, b: number) =>
 		Math.abs(
@@ -276,31 +295,39 @@ export function sculpt(
 		const of = [0, 1, 2, 3].map((each) => vertexOf[quads[quad + each]] * 3);
 		const folded = of.some((at) => edged[at / 3]);
 		const from = folded && off(of[0], of[2]) > off(of[1], of[3]) ? 1 : 0;
-		for (const triangle of [
+		for (const [a, b, c] of [
 			[of[from], of[from + 1], of[from + 2]],
 			[of[from], of[from + 2], of[(from + 3) % 4]]
 		]) {
-			for (const at of triangle) {
+			// The way the triangle faces: out of the solid, as its quad turns.
+			const [ux, uy, uz] = [0, 1, 2].map((axis) => points[b + axis] - points[a + axis]);
+			const [vx, vy, vz] = [0, 1, 2].map((axis) => points[c + axis] - points[a + axis]);
+			const [tx, ty, tz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+			for (const at of [a, b, c]) {
 				const around = groups[at / 3];
+				const faces = edged[at / 3];
 				let group = 0;
-				if (!edged[at / 3]) {
+				if (!faces) {
 					corners.push(at / 3, group);
 					continue;
 				}
-				for (const axis of [0, 1, 2]) {
-					const middle = triangle.reduce((sum, each) => sum + points[each + axis], 0) / 3;
-					answer[axis] = points[at + axis] + INTO * (middle - points[at + axis]);
+				let face = faces[0];
+				let most = -Infinity;
+				for (const each of faces) {
+					const agrees = crossings[each + 3] * tx + crossings[each + 4] * ty + crossings[each + 5] * tz;
+					if (agrees > most) [face, most] = [each, agrees];
 				}
-				facing(answer[0], answer[1], answer[2], answer, 0);
+				const [fx, fy, fz] = [crossings[face + 3], crossings[face + 4], crossings[face + 5]];
 				while (
 					group < around.length &&
-					around[group] * answer[0] + around[group + 1] * answer[1] + around[group + 2] * answer[2] <
-						Math.cos(CREASE)
+					around[group] * fx + around[group + 1] * fy + around[group + 2] * fz < Math.cos(CREASE)
 				) {
 					group += 7;
 				}
-				if (group === around.length) around.push(...answer, 0, 0, 0, -1);
-				for (const axis of [0, 1, 2]) around[group + 3 + axis] += answer[axis];
+				if (group === around.length) around.push(fx, fy, fz, 0, 0, 0, -1);
+				around[group + 3] += fx;
+				around[group + 4] += fy;
+				around[group + 5] += fz;
 				corners.push(at / 3, group);
 			}
 		}

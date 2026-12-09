@@ -107,9 +107,23 @@ export function createRim(build: Build, anodised: Mesh['material'], steel: Mesh[
 		{ segments }
 	);
 	hub.material = anodised;
-	// The axle, which closes the bore through the hub and the nut, and the nut on its other end,
-	// behind the upright.
-	const axle = stud('axle', scene, 0, 0.025, [0.06, 0.17]);
+	// The axle, which closes the bore through the hub and the nut. Behind the upright it steps
+	// down to a threaded end, drilled at the centre it was turned on, with a nut on it.
+	const axle = revolve(
+		'axle',
+		scene,
+		[
+			[0.03, -0.06],
+			[0.03, 0.094],
+			[0.022, 0.094],
+			[0.022, 0.1085],
+			[0.0205, 0.11],
+			[0.008, 0.11],
+			[0.004, 0.106],
+			[0, 0.106]
+		],
+		{ segments }
+	);
 	const axleNut = stud('axle nut', scene, 0, 0.1, [0.075, 0.012], 6);
 	axle.material = axleNut.material = steel;
 

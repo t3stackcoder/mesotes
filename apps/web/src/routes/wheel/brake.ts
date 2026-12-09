@@ -1,4 +1,5 @@
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
+import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
@@ -19,20 +20,27 @@ import { around, LETTERS, stud, TURN, type Build } from './parts.ts';
 
 /** The disc's friction ring, from its inner edge to its outer. */
 const [RING_INNER, RING_OUTER] = [0.125, 0.205];
+/** The band of the ring that a pad's lining rubs. */
+const PAD = [0.131, 0.203];
 /** Where the faces of the disc's two plates lie along the axle, front to back. */
 const FACES = [0.012, 0.023, 0.037, 0.048];
+/** A face's texture goes once around the axle, and out from it this many times a metre. */
+const FACE_REPEATS = 8;
 
 /**
  * One friction plate of the brake disc: a ring drilled through, with a wall inside every hole.
  * `outside` is where the face that a pad rubs lies along the axle, and `inside` the face that
  * looks into the disc. The ring is cut into cells, and every third cell along a diagonal has a
- * hole at its centre, so the holes lie in rows that sweep back from the hub. Cells share the
- * vertices on their edges, so the plate has no seams.
+ * hole at its centre, so the holes lie in rows that sweep back from the hub. A hole is
+ * countersunk where it breaks the rubbed face, as a drilled disc's are, to keep it from
+ * cracking there. Cells share the vertices on their edges, so the plate has no seams.
  */
 function drilledPlate(name: string, scene: Scene, outside: number, inside: number) {
-	const [SECTORS, RINGS, HOLE, HOLE_SIDES] = [90, 6, 0.0028, 16];
+	const [SECTORS, RINGS, HOLE, SINK, HOLE_SIDES] = [90, 6, 0.0028, 0.0009, 16];
 	/** How much light reaches the face inside the disc, and the wall of a hole twice as deep as it is wide. */
 	const [CAVITY, BORE] = [0.3, 0.12];
+	/** The way out of the plate through the rubbed face. */
+	const outward = Math.sign(outside - inside);
 	const positions: number[] = [];
 	const normals: number[] = [];
 	const tangents: number[] = [];
@@ -45,7 +53,7 @@ function drilledPlate(name: string, scene: Scene, outside: number, inside: numbe
 		normals.push(...normal);
 		// The texture goes around the axle.
 		tangents.push(-position[1] / radius, position[0] / radius, 0, 1);
-		uvs.push(Math.atan2(position[1], position[0]) / TURN + 0.5, radius * 8);
+		uvs.push(Math.atan2(position[1], position[0]) / TURN + 0.5, radius * FACE_REPEATS);
 		openness.push(open);
 		return positions.length / 3 - 1;
 	};
@@ -55,12 +63,12 @@ function drilledPlate(name: string, scene: Scene, outside: number, inside: numbe
 		const radius = RING_INNER + (row / (2 * RINGS)) * (RING_OUTER - RING_INNER);
 		return [Math.cos(angle), Math.sin(angle), radius];
 	};
-	/** A point on the rim of the hole at the centre of a cell, and the direction from the centre to it. */
-	const rim = (sector: number, ring: number, side: number) => {
+	/** A point `size` from the middle of the hole at the centre of a cell, and the direction from the middle to it. */
+	const rim = (sector: number, ring: number, side: number, size: number) => {
 		const [cos, sin, radius] = lattice(2 * sector + 1, 2 * ring + 1);
 		const [x, y] = [Math.cos((side / HOLE_SIDES) * TURN), Math.sin((side / HOLE_SIDES) * TURN)];
 		const out = [y * cos - x * sin, y * sin + x * cos];
-		return [radius * cos + HOLE * out[0], radius * sin + HOLE * out[1], ...out];
+		return [radius * cos + size * out[0], radius * sin + size * out[1], ...out];
 	};
 	const holes: [number, number][] = [];
 	/** The eight lattice points around a cell's centre, in order about it. */
@@ -75,11 +83,11 @@ function drilledPlate(name: string, scene: Scene, outside: number, inside: numbe
 		[2, 0]
 	];
 
-	for (const [along, open] of [
-		[outside, 1],
-		[inside, CAVITY]
+	for (const [along, open, mouth] of [
+		[outside, 1, HOLE + SINK],
+		[inside, CAVITY, HOLE]
 	]) {
-		const facing = Math.sign(along - (outside + inside) / 2);
+		const facing = along === outside ? outward : -outward;
 		const face = positions.length / 3;
 		for (let column = 0; column <= 2 * SECTORS; column++) {
 			for (let row = 0; row <= 2 * RINGS; row++) {
@@ -100,7 +108,7 @@ function drilledPlate(name: string, scene: Scene, outside: number, inside: numbe
 				// The hole's rim on this face, joined to the cell's edge by a fan from each edge point.
 				if (along === outside) holes.push([sector, ring]);
 				const points = Array.from({ length: HOLE_SIDES }, (_, side) => {
-					const [x, y] = rim(sector, ring, side);
+					const [x, y] = rim(sector, ring, side, mouth);
 					return vertex([x, y, along], [0, 0, facing], open);
 				});
 				edge.forEach((corner, k) => {
@@ -117,38 +125,41 @@ function drilledPlate(name: string, scene: Scene, outside: number, inside: numbe
 		}
 	}
 
-	// A wall is a band between the two faces. Each of its points comes with the way it faces.
-	const wall = (ring: number[][], open: number) => {
+	// A wall is a band between two rings of as many points. A point is where it is, and then the
+	// way the wall faces there.
+	const wall = (near: number[][], far: number[][], open: number[]) => {
 		const first = positions.length / 3;
-		for (const [x, y, nx, ny] of ring) {
-			vertex([x, y, outside], [nx, ny, 0], open);
-			vertex([x, y, inside], [nx, ny, 0], open);
-		}
-		for (let side = 0; side < ring.length - 1; side++) {
+		near.forEach((point, side) => {
+			vertex(point.slice(0, 3), point.slice(3), open[0]);
+			vertex(far[side].slice(0, 3), far[side].slice(3), open[1]);
+		});
+		for (let side = 0; side < near.length - 1; side++) {
 			const at = first + side * 2;
 			indices.push(at, at + 2, at + 3, at, at + 3, at + 1);
 		}
 	};
-	for (const [row, outward] of [
+	for (const [row, away] of [
 		[0, -1],
 		[2 * RINGS, 1]
 	]) {
-		wall(
+		const edge = (along: number) =>
 			Array.from({ length: 2 * SECTORS + 1 }, (_, column) => {
 				const [cos, sin, radius] = lattice(column, row);
-				return [radius * cos, radius * sin, outward * cos, outward * sin];
-			}),
-			1
-		);
+				return [radius * cos, radius * sin, along, away * cos, away * sin, 0];
+			});
+		wall(edge(outside), edge(inside), [1, 1]);
 	}
+	// The countersink is a cone from the face down to the bore, which runs on to the other face.
+	const throat = outside - outward * SINK;
 	for (const [sector, ring] of holes) {
-		wall(
+		const round = (size: number, along: number, lean: number) =>
 			Array.from({ length: HOLE_SIDES + 1 }, (_, side) => {
-				const [x, y, outX, outY] = rim(sector, ring, side);
-				return [x, y, -outX, -outY];
-			}),
-			BORE
-		);
+				const [x, y, outX, outY] = rim(sector, ring, side, size);
+				const flat = Math.sqrt(1 - lean * lean);
+				return [x, y, along, -outX * flat, -outY * flat, outward * lean];
+			});
+		wall(round(HOLE + SINK, outside, Math.SQRT1_2), round(HOLE, throat, Math.SQRT1_2), [1, 0.5]);
+		wall(round(HOLE, throat, 0), round(HOLE, inside, 0), [BORE, BORE]);
 	}
 
 	return meshFrom(name, scene, positions, normals, uvs, indices, tangents, openness);
@@ -162,8 +173,19 @@ function createDisc({ scene, quality }: Build, anodised: Mesh['material'], steel
 	const rings = new Float32Array(ROWS * AROUND);
 	for (let row = 0; row < ROWS; row++) rings.fill(Math.random(), row * AROUND, (row + 1) * AROUND);
 	const scored = dataTexture(scene, normalsFromHeights(rings, AROUND, ROWS, 0.5), AROUND, ROWS);
+	// The pads sweep a band of each face, a little short of its edges, and the iron outside the
+	// band is as dull as it was cast. Each scored ring is a little lighter or darker than the next.
+	// A row of the picture is a row of the scoring, and the first row is where the face begins.
+	const tones = new Uint8Array(ROWS * AROUND * 4).fill(255);
+	for (let row = 0; row < ROWS; row++) {
+		const radius = RING_INNER + (row + 0.5) / ROWS / FACE_REPEATS;
+		const swept = radius > PAD[0] && radius < PAD[1];
+		const tone = swept ? 215 + 40 * rings[row * AROUND] : 120;
+		for (let texel = row * AROUND; texel < (row + 1) * AROUND; texel++) tones.fill(tone, texel * 4, texel * 4 + 3);
+	}
 	const face = material(scene, 'disc face', {
 		colour: [0.34, 0.34, 0.35],
+		picture: dataTexture(scene, tones, AROUND, ROWS, true),
 		metallic: 1,
 		roughness: 0.45,
 		normal: scored,
@@ -392,7 +414,7 @@ function createCaliper(build: Build, steel: Mesh['material']) {
 		[FACES[3] + 0.017, FACES[3] + 0.012, FACES[3] + 0.0005]
 	].flatMap(([end, back, face], side) => {
 		const between = (a: number, b: number) => [Math.min(a, b), Math.max(a, b)];
-		const lining = arcBlock(`pad ${side + 1}`, build, [0.131, 0.203], between(back, face), SPAN);
+		const lining = arcBlock(`pad ${side + 1}`, build, PAD, between(back, face), SPAN);
 		lining.material = friction;
 		const backing = arcBlock(`pad plate ${side + 1}`, build, [0.129, 0.205], between(end, back), SPAN + 0.03);
 		backing.material = plate;
@@ -568,84 +590,241 @@ const [UPPER, LOWER, STEERING] = [
 	[-0.16, -0.05]
 ];
 
-/** The two joints of the suspension, which have an eye each. */
+/** The two joints of the suspension, which have an eye each, and how far from the axle they are. */
 const JOINTS = [UPPER, LOWER];
+const JOINT_OUT = Math.hypot(UPPER[0], UPPER[1]);
+/** The housing of the wheel's bearing, and the bore in its back that the axle's nut is sunk in: how far each reaches from the axle. */
+const [BEARING, NUT_BORE] = [0.062, 0.042];
+/** Where the backs of the arms to the suspension lie along the axle, and the backs of their eyes. */
+const [ARM_BACK, EYE_BACK] = [0.098, 0.105];
+/** The pocket milled in the back of each of those arms: where it begins and ends, from the axle. */
+const POCKET = [BEARING + 0.017, JOINT_OUT - 0.031];
 
 /**
- * An arm of the upright, from the axle out to `end`, from one half-width to another, between two
- * places along the axle.
+ * How far a point is outside the outline of one of the upright's arms, seen along the axle. The
+ * arm runs from the axle out to `end`, and narrows from one half-width to another.
  */
-const arm = (
-	x: number,
-	y: number,
-	z: number,
-	end: number[],
-	from: number,
-	to: number,
-	near: number,
-	far: number
-) => {
+const armOutline = (x: number, y: number, end: number[], from: number, to: number) => {
 	const part = Math.min(
 		Math.max((x * end[0] + y * end[1]) / (end[0] * end[0] + end[1] * end[1]), 0),
 		1
 	);
-	const round = fromAxis(x - part * end[0], y - part * end[1]) - (from + part * (to - from));
-	return meet(round, slab(z - (near + far) / 2, (far - near) / 2), 0.009);
+	return fromAxis(x - part * end[0], y - part * end[1]) - (from + part * (to - from));
 };
 
 /**
- * The upright, cast in one piece: the housing of the wheel's bearing, an arm up and an arm down
- * to the suspension with an eye at the end of each, an arm forward to the steering, and an ear
- * behind each of the caliper's lugs.
+ * The upright, milled from one block: the housing of the wheel's bearing, an arm up and an arm
+ * down to the suspension with an eye at the end of each, an arm forward to the steering, and an
+ * ear behind each of the caliper's lugs.
  */
 const upright: Solid = (x, y, z) => {
 	const radius = fromAxis(x, y);
-	let solid = meet(radius - 0.058, slab(z - 0.059, 0.041), 0.009);
+	const housing = radius - BEARING;
+	// A part of it, by its outline and where its two faces lie along the axle. The faces are
+	// flat, and a chamfer runs along their edges.
+	const milled = (outline: number, near: number, far: number) =>
+		chamfer(outline, slab(z - (near + far) / 2, (far - near) / 2), STEP);
+	// An arm is cut around its outline to its own depth. So it leaves the housing in a fillet, the
+	// cutter's radius, as seen along the axle, and its faces meet the housing's wall squarely.
+	const arm = (outline: number, near: number, far: number) =>
+		milled(join(housing, outline, 0.008), near, far);
+
+	let solid = milled(housing, 0.018, EAR_BACK);
+	let pockets = Infinity;
 	for (const end of JOINTS) {
-		const eye = meet(fromAxis(x - end[0], y - end[1]) - 0.021, slab(z - 0.079, 0.026), 0.009);
-		solid = join(join(solid, arm(x, y, z, end, 0.034, 0.02, 0.06, 0.098), 0.012), eye, 0.008);
+		const outline = armOutline(x, y, end, 0.034, 0.02);
+		const eye = milled(fromAxis(x - end[0], y - end[1]) - 0.021, 0.053, EYE_BACK);
+		solid = Math.min(solid, arm(outline, 0.06, ARM_BACK), eye);
+		// The pocket keeps a wall along the arm's edges, and the cutter leaves its corners round.
+		const along = (x * end[0] + y * end[1]) / JOINT_OUT;
+		const pocket = meet(
+			outline + 0.01,
+			slab(along - (POCKET[0] + POCKET[1]) / 2, (POCKET[1] - POCKET[0]) / 2),
+			0.008
+		);
+		pockets = Math.min(pockets, Math.max(pocket, ARM_BACK - 0.016 - z));
 	}
-	solid = join(solid, arm(x, y, z, STEERING, 0.024, 0.014, 0.07, 0.094), 0.012);
-	for (const ear of EARS) {
-		solid = join(solid, arm(x, y, z, ear, 0.024, 0.017, LUG_BACK, EAR_BACK), 0.01);
-	}
+	solid = Math.min(solid, arm(armOutline(x, y, STEERING, 0.024, 0.016), 0.07, 0.094));
+	// The ears and the back of the housing are one flat plate.
+	let plate = housing;
+	for (const ear of EARS) plate = join(plate, armOutline(x, y, ear, 0.024, 0.017), 0.01);
+	solid = Math.min(solid, Math.max(chamfer(plate, z - EAR_BACK, STEP), LUG_BACK - z));
+	solid = cut(solid, pockets, 0);
 	// The housing is bored out at the back, around the end of the axle and its nut.
-	return cut(solid, meet(radius - 0.044, slab(z - 0.11, 0.017), 0.007), 0.007);
+	return chamfer(solid, Math.min(NUT_BORE - radius, z - 0.093), STEP);
 };
 
 function createUpright({ scene, quality }: Build, steel: Mesh['material']) {
-	// Its fillets are broad, so it is cut from larger cubes than the caliper is.
-	const cast = sculpt(
+	const block = sculpt(
 		'upright',
 		scene,
 		upright,
 		[-0.19, -0.21, 0.008],
 		[0.16, 0.21, 0.118],
-		quality.sculptCell * 2
+		quality.sculptCell
 	);
-	cast.material = material(scene, 'cast aluminium', {
-		colour: [0.42, 0.43, 0.44],
+	// Hard anodised: darker than bare aluminium, and not as bright.
+	block.material = material(scene, 'hard anodised', {
+		colour: [0.14, 0.14, 0.15],
 		metallic: 1,
-		roughness: 0.55
+		roughness: 0.42
 	});
-	// The nut on the pin of each joint, by where the joint is and where the back of its arm lies.
+
+	// Six screws through the back of the housing hold the bearing in. Each has a socket in its head.
+	const screw = revolve(
+		'bearing screw',
+		scene,
+		[
+			[0.004, 0],
+			[0.004, 0.0042],
+			[0.0034, 0.005],
+			[0.0021, 0.005],
+			[0.0021, 0.002],
+			[0, 0.002]
+		],
+		{ segments: 20 }
+	);
+	screw.position.set((NUT_BORE + BEARING) / 2, 0, EAR_BACK);
+	screw.bakeCurrentTransformIntoVertices();
+
+	// On the pin of each joint, a washer and a nut, with the end of the pin through it. A joint is
+	// given by where it is, and where the back of its arm lies.
+	const fastening = [
+		stud('joint washer', scene, 0, 0.001, [0.022, 0.002]),
+		stud('joint nut', scene, 0, 0.0055, [0.018, 0.007], 6),
+		stud('joint pin', scene, 0, 0.006, [0.0095, 0.011])
+	];
 	const joints: [end: number[], back: number][] = [
-		[UPPER, 0.105],
-		[LOWER, 0.105],
+		[UPPER, EYE_BACK],
+		[LOWER, EYE_BACK],
 		[STEERING, 0.094]
 	];
-	const nuts = joints.map(([[x, y], back], index) => {
-		const nut = stud(`joint nut ${index + 1}`, scene, 0, back + 0.0035, [0.018, 0.007], 6);
-		nut.position.set(x, y, 0);
-		nut.material = steel;
+	const fastened = joints.flatMap(([[x, y], back], index) =>
+		fastening.map((part) => {
+			const copy = index === 0 ? part : part.createInstance(`${part.name} ${index + 1}`);
+			copy.position.set(x, y, back);
+			return copy;
+		})
+	);
+	for (const part of [screw, ...fastening]) part.material = steel;
+	return [block, ...around(screw, 6, TURN / 12), ...fastened];
+}
+
+/*
+ * The brake line is built where it lies, about the axle, as the upright is.
+ */
+
+/** Where the fluid enters the caliper: the middle of its inner half's back, with the caliper in its place. */
+const INLET = [-PISTON_OUT * Math.sin(PLACE), PISTON_OUT * Math.cos(PLACE)];
+/** Where the line's union is: over one of the housing's screws, and this far behind the housing. */
+const [UNION, UNION_BACK] = [[0.037, 0.026], 0.012];
+
+/**
+ * The line that brings fluid to the caliper: a braided steel hose, from a union in a bracket on
+ * the upright to a banjo bolted to the caliper. The car's own line would go on from the union,
+ * which is capped.
+ */
+function createLine({ scene }: Build, steel: Mesh['material']) {
+	const [back, level] = [MIDDLE + HALF_FACE, EAR_BACK + UNION_BACK];
+	// The hose leaves the banjo along the caliper, swings out behind the caliper's upper bolt, and
+	// comes in to the union level with it.
+	const path = Curve3.CreateCatmullRomSpline(
+		[
+			[INLET[0], INLET[1], back + 0.0035],
+			[0.1706, -0.0111, back + 0.0035],
+			[0.1745, 0.01, 0.103],
+			[0.16, 0.034, 0.122],
+			[0.125, 0.036, 0.13],
+			[0.085, 0.028, 0.123],
+			[0.06, UNION[1], level],
+			[UNION[0] + 0.01, UNION[1], level]
+		].map((point) => Vector3.FromArray(point)),
+		8
+	).getPoints();
+	// A section of the hose is turned no more than its heading has, from one to the next, so the
+	// braid doesn't twist along it.
+	let across = Vector3.Forward();
+	const hose = sweep(
+		'brake hose',
+		scene,
+		path.map((centre, index) => {
+			const heading = path[Math.min(index + 1, path.length - 1)]
+				.subtract(path[Math.max(index - 1, 0)])
+				.normalize();
+			across = across.subtract(heading.scale(Vector3.Dot(across, heading))).normalize();
+			return { centre, across, up: Vector3.Cross(heading, across), width: 0.0034, depth: 0.0034 };
+		}),
+		1
+	);
+	// The braid: two sets of wires wound opposite ways around the hose, each passing over the
+	// other and under it in turn.
+	const BRAID = 32;
+	const heights = Float32Array.from({ length: BRAID * BRAID }, (_, texel) => {
+		const [u, v] = [((texel % BRAID) + 0.5) / BRAID, (Math.floor(texel / BRAID) + 0.5) / BRAID];
+		const [one, other] = [u + v, u - v + 1];
+		const [high, low] = (Math.floor(one) + Math.floor(other)) % 2 ? [other, one] : [one, other];
+		return Math.max(Math.sin(Math.PI * (high % 1)), 0.5 * Math.sin(Math.PI * (low % 1)));
+	});
+	const braid = dataTexture(scene, normalsFromHeights(heights, BRAID, BRAID, 3), BRAID, BRAID);
+	// Six crossings around the hose, and as many along it as keep them square.
+	const length = path.reduce(
+		(sum, point, index) => sum + Vector3.Distance(point, path[index && index - 1]),
+		0
+	);
+	[braid.uScale, braid.vScale] = [6, Math.round((6 * length) / (TURN * 0.0034))];
+	hose.material = material(scene, 'braided steel', {
+		colour: [0.5, 0.5, 0.52],
+		metallic: 1,
+		roughness: 0.4,
+		normal: braid
+	});
+
+	// A sleeve is crimped over each end of the hose. The one at the caliper lies along the hose,
+	// into the banjo, which a hollow bolt holds to the caliper.
+	const sleeves = [
+		[INLET[0], INLET[1], back + 0.0035, Math.atan2(path[1].y - path[0].y, path[1].x - path[0].x), 0.019],
+		[UNION[0], UNION[1], level, 0, 0.014]
+	].map(([x, y, z, turn, reach], index) => {
+		const sleeve = stud(`hose sleeve ${index + 1}`, scene, 0, reach / 2 + 0.006, [0.0095, reach]);
+		sleeve.rotation.y = Math.PI / 2;
+		sleeve.bakeCurrentTransformIntoVertices();
+		sleeve.rotation.z = turn;
+		sleeve.position.set(x, y, z);
+		return sleeve;
+	});
+	const banjo = stud('banjo', scene, 0, back + 0.0035, [0.016, 0.007]);
+	const bolt = stud('banjo bolt', scene, 0, back + 0.0095, [0.013, 0.005], 6);
+	for (const part of [banjo, bolt]) part.position.set(INLET[0], INLET[1], 0);
+
+	// The bracket: a foot under the screw, and a tab standing on it with the union through it, a
+	// nut either side and a cap on its far end.
+	const foot = CreateBox('line bracket', { width: 0.02, height: 0.018, depth: 0.002 }, scene);
+	foot.position.set(UNION[0] + 0.009, UNION[1], EAR_BACK + 0.001);
+	const tab = CreateBox(
+		'line bracket tab',
+		{ width: 0.002, height: 0.018, depth: UNION_BACK + 0.008 },
+		scene
+	);
+	tab.position.set(UNION[0], UNION[1], EAR_BACK + (UNION_BACK + 0.008) / 2);
+	const union = [
+		[0.0045, [0.014, 0.007]],
+		[-0.004, [0.014, 0.006]],
+		[-0.0115, [0.011, 0.009]]
+	].map(([along, size], index) => {
+		const nut = stud(`line union ${index + 1}`, scene, 0, along as number, size as [number, number], 6);
+		nut.rotation.y = Math.PI / 2;
+		nut.bakeCurrentTransformIntoVertices();
+		nut.position.set(UNION[0], UNION[1], level);
 		return nut;
 	});
-	return [cast, ...nuts];
+	const fittings = [...sleeves, banjo, bolt, foot, tab, ...union];
+	for (const part of fittings) part.material = steel;
+	return [hose, ...fittings];
 }
 
 /**
  * Builds the brake about the axle. `turning` is what goes round with the wheel. `fixed` is the
- * node of what stays still, and `held` its parts: the caliper's, and the upright's.
+ * node of what stays still, and `held` its parts: the caliper's, the upright's and the brake line's.
  */
 export function createBrake(build: Build, anodised: Mesh['material'], steel: Mesh['material']) {
 	const turning = createDisc(build, anodised, steel);
@@ -655,7 +834,7 @@ export function createBrake(build: Build, anodised: Mesh['material'], steel: Mes
 	caliper.rotation.z = PLACE;
 	const clamped = createCaliper(build, steel);
 	for (const part of clamped) part.parent = caliper;
-	const carrier = createUpright(build, steel);
+	const carrier = [...createUpright(build, steel), ...createLine(build, steel)];
 	for (const part of carrier) part.parent = fixed;
 	return { turning, fixed, held: [...clamped, ...carrier] };
 }

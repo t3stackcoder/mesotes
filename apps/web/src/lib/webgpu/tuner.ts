@@ -43,12 +43,13 @@ const SETTLE = 2;
  * (see hardware.ts).
  *
  * It judges one second of frames at a time. Two seconds over the frame time, and it steps down.
- * With room to spare, it steps up, and if that step then fails it steps back and never climbs
- * past that level again, so it can't swing between two levels.
+ * With room to spare, it steps up. A level that fails before it has held for a second, on the
+ * way down as on the way up, is never climbed to again, so it can't swing between two levels.
  *
  * Where the GPU can be timed (the `timestamp-query` feature), room to spare is measured: the
- * frame took under half its time. Where it can't, a frame rate that holds says only that the
- * level fits, not by how much, so the tuner waits longer and then tries.
+ * frame took under half its time, or under a third where the step up is to the next tier, whose
+ * effects can cost more than twice the last's. Where it can't, a frame rate that holds says only
+ * that the level fits, not by how much, so the tuner waits longer and then tries.
  *
  * `apply` is called with the starting level, and again at each change. Returns a function that
  * stops the tuner.
@@ -65,7 +66,7 @@ export function autoTune(
 
 	let rung = LEVELS.findLastIndex((level) => level.tier === tier);
 	let ceiling = LEVELS.length - 1;
-	// The current level is the starting guess or a step up, and hasn't yet held for a second.
+	// The current level hasn't yet held for a second.
 	let unproven = true;
 	let settling = SETTLE;
 	let over = 0;
@@ -75,7 +76,7 @@ export function autoTune(
 
 	const step = (by: number) => {
 		rung += by;
-		unproven = by > 0;
+		unproven = true;
 		settling = SETTLE;
 		over = under = 0;
 		apply(LEVELS[rung]);
@@ -112,7 +113,8 @@ export function autoTune(
 		} else {
 			over = 0;
 			unproven = false;
-			under = gpu === undefined || gpu < frameBudget * 0.5 ? under + 1 : 0;
+			const spare = LEVELS[rung + 1]?.tier === LEVELS[rung].tier ? 1 / 2 : 1 / 3;
+			under = gpu === undefined || gpu < frameBudget * spare ? under + 1 : 0;
 		}
 
 		if (over >= 2 && rung > 0) {

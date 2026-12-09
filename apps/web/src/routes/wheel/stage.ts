@@ -1,6 +1,6 @@
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
-import type { PBRMaterial } from '@babylonjs/core/Materials/PBR/pbrMaterial.js';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder.js';
@@ -8,10 +8,11 @@ import { Scene } from '@babylonjs/core/scene.js';
 import gsap from 'gsap';
 import { createEffects } from '#lib/webgpu/effects.ts';
 import { createEngine, setRenderScale } from '#lib/webgpu/engine.ts';
-import { createStudioEnvironment, KEY_LIGHT } from '#lib/webgpu/environment.ts';
+import { BACK_LIGHT, createStudioEnvironment, KEY_LIGHT } from '#lib/webgpu/environment.ts';
 import type { Hardware } from '#lib/webgpu/hardware.ts';
 import { material } from '#lib/webgpu/materials.ts';
 import { QUALITY, type Tier } from '#lib/webgpu/quality.ts';
+import { dataTexture } from '#lib/webgpu/textures.ts';
 import { autoTune, type Reading } from '#lib/webgpu/tuner.ts';
 import { TYRE_RADIUS } from './tyre.ts';
 import { createWheel } from './wheel.ts';
@@ -22,14 +23,24 @@ export type Status = Reading & { hardware: string };
 /**
  * Draws the wheel on a studio floor, while a camera goes all the way round it.
  * `hardware` is what the page's probe found. `report` is called once a second with what the
- * tuner measured. Resolves, once the first frame is ready to draw, with a function that stops
- * everything and frees the GPU.
+ * tuner measured. Getting the wheel on the screen takes a few seconds, and `announce` is told
+ * each step of it as it begins, with roughly how much of the wait is over by then. Resolves, once
+ * the first picture is on the canvas, with a function that stops everything and frees the GPU.
  */
 export async function showWheel(
 	canvas: HTMLCanvasElement,
 	hardware: Hardware,
-	report: (status: Status) => void
+	report: (status: Status) => void,
+	announce: (step: string, done: number) => void
 ) {
+	// Each step holds the page still while it runs, so the page is given a frame to show the
+	// step's name first.
+	const begin = (step: string, done: number) => {
+		announce(step, done);
+		return new Promise<void>((shown) => requestAnimationFrame(() => setTimeout(shown)));
+	};
+
+	await begin('Building the wheel', 0.25);
 	const engine = await createEngine(canvas);
 	const scene = new Scene(engine);
 	// Nothing here answers the pointer, so the scene need not look for what is under it.
@@ -41,7 +52,7 @@ export async function showWheel(
 	scene.fogMode = Scene.FOGMODE_EXP2;
 	// Fog is given as a display colour and the clear colour as light, so one is converted.
 	scene.fogColor = backdrop.toGammaSpace();
-	scene.fogDensity = 0.16;
+	scene.fogDensity = 0.1;
 
 	const centre = new Vector3(0, TYRE_RADIUS * 0.95, 0);
 	const camera = new ArcRotateCamera('camera', -2.25, 1.38, 1.75, centre, scene);
@@ -57,40 +68,71 @@ export async function showWheel(
 	camera.panningSensibility = 0;
 	camera.attachControl(canvas);
 
-	// The key light stands where the studio's key softbox is, so shadows agree with reflections.
-	const key = new DirectionalLight('key', KEY_LIGHT.negate(), scene);
-	key.position = centre.add(KEY_LIGHT.scale(3));
-	key.intensity = 1;
-	key.autoCalcShadowZBounds = true;
+	// A lamp stands where each of the studio's two large softboxes is, so shadows agree with
+	// reflections. The room mirrors in every part, but only a lamp casts shadows, so the lamps
+	// carry most of the light and the room is turned down to make up for it.
+	const LAMP_DISTANCE = 3;
+	const lamp = (name: string, toward: Vector3, intensity: number) => {
+		const light = new DirectionalLight(name, toward.negate(), scene);
+		light.position = centre.add(toward.scale(LAMP_DISTANCE));
+		light.intensity = intensity;
+		// A softbox is broad and a lamp is a point. This spreads the lamp's highlight as wide as
+		// the softbox's, where lacquer and bare metal would otherwise glint.
+		light.radius = 0.4;
+		// Its shadows are kept from above the wheel to where the wheel's shadow ends on the floor.
+		light.shadowMinZ = LAMP_DISTANCE - 0.6;
+		light.shadowMaxZ = LAMP_DISTANCE + 1.2;
+		return light;
+	};
+	const key = lamp('key', KEY_LIGHT, 5);
+	const back = lamp('back', BACK_LIGHT, 4);
 
 	const quality = QUALITY[hardware.tier];
 	const wheel = await createWheel(scene, quality);
 	wheel.root.position.y = TYRE_RADIUS;
-	const floor = CreateGround('floor', { width: 60, height: 60 }, scene);
-	floor.material = material(scene, 'floor', {
-		colour: [0.01, 0.01, 0.011],
+
+	await begin('Lighting the studio', 0.55);
+	// The floor is brightest under the wheel and falls away into the dark around it, as it does
+	// where lamps are trained on one spot. Its picture is that pool of light, out to `REACH`
+	// metres from the wheel. Past that the floor is as dark as the picture's edge.
+	const [FLOOR, POOL, REACH] = [60, 256, 8];
+	const pool = new Uint8Array(POOL * POOL * 4).fill(255);
+	for (let texel = 0; texel < POOL * POOL; texel++) {
+		const across = ((texel % POOL) + 0.5) / POOL - 0.5;
+		const along = (Math.floor(texel / POOL) + 0.5) / POOL - 0.5;
+		const lit = (1 + ((2 * REACH * Math.hypot(across, along)) / 2.2) ** 2) ** -2;
+		// A picture holds colours as a display shows them, not as light.
+		pool.fill(255 * lit ** (1 / 2.2), texel * 4, texel * 4 + 3);
+	}
+	const lit = dataTexture(scene, pool, POOL, POOL, true);
+	lit.wrapU = lit.wrapV = Texture.CLAMP_ADDRESSMODE;
+	lit.uScale = lit.vScale = FLOOR / (2 * REACH);
+	lit.uOffset = lit.vOffset = (1 - lit.uScale) / 2;
+
+	const floor = CreateGround('floor', { width: FLOOR, height: FLOOR }, scene);
+	const floorLook = material(scene, 'floor', {
+		colour: [0.065, 0.065, 0.069],
+		picture: lit,
 		metallic: 0,
 		roughness: 0.5
 	});
+	// The floor is lit by the key and little else, so the wheel's shadow on it is deep. A floor
+	// that mirrored the softboxes as the wheel does would be grey to the horizon from wherever
+	// they are in view.
+	floorLook.environmentIntensity = 0.15;
+	floorLook.specularIntensity = 0;
+	floor.material = floorLook;
+	// One shadow on the floor, the key's.
+	back.excludedMeshes.push(floor);
 	for (const mesh of [floor, ...wheel.meshes]) {
 		// A copy takes this from the part it copies.
 		if (!mesh.isAnInstance) mesh.receiveShadows = true;
 	}
 
-	// The key leaves the far side of the wheel in the dark. A second lamp, level behind it, lights
-	// what faces that way for a visitor who goes round to look. It is strong, because rubber gives
-	// back little of what falls on it. It casts no shadows, so it is kept to rubber and paint:
-	// bare metal would glare in it, and mirrors the room well enough without it.
-	const back = new DirectionalLight('back', new Vector3(0, -0.1, -1), scene);
-	back.intensity = 3;
-	back.includedOnlyMeshes = wheel.meshes.filter(
-		(mesh) => (mesh.material as PBRMaterial).metallic === 0
-	);
-
 	await createStudioEnvironment(scene, quality.environmentSize);
-	// The key softbox lights the scene twice over, as part of the room and as a lamp, and the
-	// room is turned down to make up for it, so that white paint stays short of white.
-	scene.environmentIntensity = 0.55;
+	scene.environmentIntensity = 0.45;
+
+	await begin('Compiling the shaders', 0.65);
 
 	let scale = 1;
 	let tier: Tier | undefined;
@@ -100,42 +142,49 @@ export async function showWheel(
 		hardware,
 		(level) => {
 			scale = level.scale;
-			setRenderScale(engine, scale);
 			if (level.tier === tier) return;
 			tier = level.tier;
 			removeEffects();
-			removeEffects = createEffects(scene, camera, key, wheel.meshes, QUALITY[tier]);
+			removeEffects = createEffects(scene, camera, [key, back], wheel.meshes, QUALITY[tier]);
 		},
 		(reading) => report({ ...reading, hardware: hardware.gpu })
 	);
 
-	// The canvas follows its box on the page, and the display's pixel ratio if that changes. The
+	// The canvas follows its box on the page, the display's pixel ratio and the tuner's scale. The
 	// lens's angle is measured across the box's shorter side, so the whole wheel is in the frame
 	// in a tall window as it is in a wide one.
-	const resizing = new ResizeObserver(() => {
+	const fit = () => {
 		setRenderScale(engine, scale);
 		camera.fovMode =
 			canvas.clientWidth < canvas.clientHeight
 				? ArcRotateCamera.FOVMODE_HORIZONTAL_FIXED
 				: ArcRotateCamera.FOVMODE_VERTICAL_FIXED;
-	});
-	resizing.observe(canvas);
+	};
+	fit();
 
 	// For a visitor who asks for less motion, the wheel stands still at its first view.
+	let round: gsap.core.Tween | undefined;
 	const motion = gsap.context(() => {
 		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
 		// The camera goes all the way round the wheel, once every 24 seconds, across its face
 		// first. The wheel stands still on its axle, so that its lettering can be read on the way.
-		const round = gsap.to(camera, {
+		// It sets off when the first picture is drawn (see below).
+		round = gsap.to(camera, {
 			alpha: camera.alpha + 2 * Math.PI,
 			duration: 24,
 			ease: 'none',
-			repeat: -1
+			repeat: -1,
+			paused: true
 		});
-		// The view is the visitor's from the moment they reach for it.
+		// The view is the visitor's from the moment they reach for it. The tween is forgotten as
+		// well as killed: one that is killed while it waits sets off again when it is told to go on.
+		const stop = () => {
+			round?.kill();
+			round = undefined;
+		};
 		for (const reach of ['pointerdown', 'wheel', 'keydown']) {
-			canvas.addEventListener(reach, () => round.kill(), { once: true });
+			canvas.addEventListener(reach, stop, { once: true });
 		}
 	});
 	// The header's switch pauses this scene as it pauses the others.
@@ -145,13 +194,24 @@ export async function showWheel(
 	setPaused();
 
 	await scene.whenReadyAsync();
-	engine.runRenderLoop(() => scene.render());
+	await new Promise<void>((drawn) => {
+		engine.runRenderLoop(() => {
+			// A canvas loses its picture when its size changes. So it is fitted here, where the next
+			// picture follows in the same frame, and not while new effects are drawn off stage
+			// (see effects.ts), when the picture it holds is all there is to show. The camera waits
+			// those frames out, and goes on from where that picture left it.
+			const onStage = !camera.outputRenderTarget;
+			if (onStage) fit();
+			round?.paused(!onStage);
+			scene.render();
+			if (onStage) drawn();
+		});
+	});
 
 	return () => {
 		pause?.removeEventListener('change', setPaused);
 		gsap.globalTimeline.paused(false);
 		motion.revert();
-		resizing.disconnect();
 		stopTuning();
 		engine.dispose();
 	};

@@ -15,9 +15,10 @@ import type { Scene } from '@babylonjs/core/scene.js';
 import type { Quality } from './quality.ts';
 
 /**
- * Builds everything between the scene's geometry and the screen, at one level of quality: the key
- * light's shadows, ambient occlusion, bloom, tone mapping and edge smoothing.
- * Distances are in metres, for a subject about a metre across.
+ * Builds everything between the scene's geometry and the screen, at one level of quality: the
+ * lamps' shadows, ambient occlusion, bloom, tone mapping and edge smoothing.
+ * Distances are in metres, for a subject about a metre across. It stands still under its lamps,
+ * the first of which is the key: only the camera moves.
  *
  * The scene is drawn in linear light into half-float targets and stays that way until the last
  * step maps it to the display, so a highlight many times brighter than white survives to bloom.
@@ -31,22 +32,29 @@ import type { Quality } from './quality.ts';
 export function createEffects(
 	scene: Scene,
 	camera: Camera,
-	keyLight: DirectionalLight,
+	lamps: DirectionalLight[],
 	casters: AbstractMesh[],
 	quality: Quality
 ) {
 	const samples = quality.multisampling ? 4 : 1;
 
-	const shadows = new ShadowGenerator(quality.shadowMapSize, keyLight);
-	for (const caster of casters) shadows.addShadowCaster(caster, false);
-	shadows.bias = 0.0015;
-	shadows.normalBias = 0.004;
-	if (quality.contactHardening) {
-		shadows.useContactHardeningShadow = true;
-		shadows.contactHardeningLightSizeUVRatio = 0.08;
-	} else {
-		shadows.usePercentageCloserFiltering = true;
-	}
+	const shadows = lamps.map((lamp, index) => {
+		const shadow = new ShadowGenerator(quality.shadowMapSize, lamp);
+		for (const caster of casters) shadow.addShadowCaster(caster, false);
+		// The casters are set back along the lamp's ray only. Set back along their normals, the
+		// two sides of every hard edge would part and let light through.
+		shadow.bias = 0.0015;
+		// A shadow that hardens where its caster touches the ground costs several times a plain
+		// soft one, in every pixel the lamp reaches. The key's shadow is the one that is seen to
+		// touch the ground.
+		if (quality.contactHardening && index === 0) {
+			shadow.useContactHardeningShadow = true;
+			shadow.contactHardeningLightSizeUVRatio = 0.08;
+		} else {
+			shadow.usePercentageCloserFiltering = true;
+		}
+		return shadow;
+	});
 
 	// The pipelines run in the order they are made, and each reads what the one before drew.
 	const pipelines: { dispose(): void }[] = [];
@@ -82,6 +90,8 @@ export function createEffects(
 	// filmic curve would wash them out.
 	image.imageProcessing.toneMappingEnabled = true;
 	image.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL;
+	// A dark gradient shows the steps between a display's levels. Noise finer than a step hides them.
+	image.imageProcessing.ditheringEnabled = true;
 	pipelines.push(image);
 
 	// Draws recorded against the old targets don't fit the new ones (see engine.ts).
@@ -99,6 +109,12 @@ export function createEffects(
 		if (whole < 3) return;
 		camera.outputRenderTarget = null;
 		scene.onAfterRenderObservable.remove(staging);
+		// Nothing a lamp shines on moves, so its shadows are drawn once more, now that every
+		// caster is whole, and kept.
+		for (const shadow of shadows) {
+			const map = shadow.getShadowMap();
+			if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
+		}
 	});
 
 	return () => {
@@ -106,7 +122,7 @@ export function createEffects(
 		camera.outputRenderTarget = null;
 		offstage.dispose();
 		for (const pipeline of pipelines) pipeline.dispose();
-		shadows.dispose();
+		for (const shadow of shadows) shadow.dispose();
 		scene.resetDrawCache();
 	};
 }

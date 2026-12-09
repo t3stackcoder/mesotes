@@ -41,7 +41,7 @@ const PARTING = 4;
 const STEPS = 12;
 /** How far the parting line's ridge reaches over the edge of the tread. */
 const RIDGE = 0.0012;
-const RUBBER: [number, number, number] = [0.033, 0.033, 0.034];
+const RUBBER: [number, number, number] = [0.022, 0.022, 0.023];
 
 /** The lengths along a profile to each of its points, the last of them the whole length. */
 const lengthsAlong = (profile: ProfilePoint[]) => {
@@ -128,7 +128,8 @@ function createSidewall({ scene, quality }: Build, base: ProfilePoint[]) {
 		write('265/35 ZR20 (99Y)', 0.75, 0.2925, { height: 0.0078, weight: 700, spacing: 0.08 });
 		for (const u of [0, 1]) {
 			write(side, u, 0.2995, { height: 0.006, weight: 800, spacing: 0.3 });
-			write('DOT M3S0 T35 2426', u, 0.3165);
+			// The week a tyre was made is moulded into the side that faces out, where it can be read.
+			write(side === 'OUTSIDE' ? 'DOT M3S0 T35 2426' : 'DOT M3S0 T35', u, 0.3165);
 		}
 		write('RADIAL  TUBELESS', 0.5, 0.2995, { height: 0.005, weight: 700, spacing: 0.25 });
 
@@ -174,8 +175,8 @@ function createSidewall({ scene, quality }: Build, base: ProfilePoint[]) {
 		return material(scene, `${side.toLowerCase()} sidewall rubber`, {
 			colour: RUBBER,
 			metallic: 0,
-			roughness: 0.68,
-			reflectance: 0.5,
+			// A sidewall comes out of its mould smooth, with a satin sheen.
+			roughness: 0.5,
 			normal: relief
 		});
 	};
@@ -382,8 +383,7 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 	tread.material = material(scene, 'tread rubber', {
 		colour: RUBBER,
 		metallic: 0,
-		roughness: 0.8,
-		reflectance: 0.5,
+		roughness: 0.62,
 		normal: fine,
 		openness: true
 	});

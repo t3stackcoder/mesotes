@@ -15,11 +15,6 @@ export type Look = {
 	roughness: number;
 	/** A lacquer over the surface, by its own roughness: near 0 for a wet gloss. */
 	clearCoat?: number;
-	/**
-	 * How much a surface that isn't metal mirrors, as a part of the usual 4%. Rubber and cloth
-	 * are full of pits that swallow the sheen a smooth surface of the same stuff would have.
-	 */
-	reflectance?: number;
 	normal?: BaseTexture;
 	/**
 	 * For metal scored in fine lines that run the way u grows, as a lathe or a brake pad leaves
@@ -37,13 +32,16 @@ export function material(scene: Scene, name: string, look: Look) {
 	pbr.roughness = look.roughness;
 	pbr.albedoTexture = look.picture ?? null;
 	pbr.bumpTexture = look.normal ?? null;
-	pbr.metallicF0Factor = look.reflectance ?? 1;
 	// Widens a highlight where the surface curves faster than the pixels can follow, so a
 	// polished edge doesn't sparkle as it moves.
 	pbr.enableSpecularAntiAliasing = true;
 	if (look.clearCoat !== undefined) {
 		pbr.clearCoat.isEnabled = true;
 		pbr.clearCoat.roughness = look.clearCoat;
+		// A lacquer mirrors the room, softboxes and all. A lamp stands where a softbox is (see
+		// environment.ts), and its own highlight would be that softbox mirrored a second time, as
+		// a haze over the lacquer. So a lamp lights what is under the lacquer and no more.
+		pbr.specularIntensity = 0;
 	}
 	if (look.brushed) {
 		pbr.anisotropy.isEnabled = true;
