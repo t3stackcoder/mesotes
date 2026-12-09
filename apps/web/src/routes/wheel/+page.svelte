@@ -7,14 +7,13 @@
 	The wheel is built in the browser, which takes a few seconds, so a curtain hangs over the stage
 	until the first picture of it is drawn, and says what is being done meanwhile.
 
-	A toolbar in the corner of the scene has one tool: a slider that takes the wheel apart, down to
-	its bolts.
+	Buttons in the corner of the scene play the wheel apart, down to its bolts, and back together.
 -->
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
 	import { fade } from 'svelte/transition';
 	import { probeHardware } from '#lib/webgpu/hardware.ts';
-	import type { Status } from './stage.ts';
+	import type { Shown, Status } from './stage.ts';
 
 	let status = $state<Status>();
 	let failure = $state<string>();
@@ -26,10 +25,23 @@
 		step: 'Fetching the engine',
 		done: 0.05
 	});
-	/** How far apart the wheel is: from 0, where it is whole, to 1. */
-	let apart = $state(0);
-	/** Takes the wheel that far apart, once it is on the screen. */
-	let explode: ((amount: number) => void) | undefined;
+	/** The wheel, once it is on the screen. */
+	let shown: Shown | undefined;
+	/** Which way the wheel is being played: apart (1), back together (-1), or neither. */
+	let playing = $state<-1 | 0 | 1>(0);
+
+	const play = (way: -1 | 1) => {
+		playing = way;
+		shown?.play(way === 1 ? 1 : 0, () => (playing = 0));
+	};
+	const pause = () => {
+		playing = 0;
+		shown?.pause();
+	};
+	const skip = (to: 0 | 1) => {
+		playing = 0;
+		shown?.skip(to);
+	};
 
 	// The scene and its engine are fetched here and not imported above, so the server never
 	// loads them and no other page's scripts carry them. The machine is asked first: a visitor
@@ -49,7 +61,7 @@
 			})
 			.then((scene) => {
 				loading = undefined;
-				explode = scene.explode;
+				shown = scene;
 				stop = scene.dispose;
 				// The visitor left before the scene was ready.
 				if (left) stop();
@@ -71,6 +83,34 @@
 </svelte:head>
 
 <h1 class="sr-only">Race wheel</h1>
+
+<!--
+	One of the buttons that play the wheel: what it says, the drawing on it, and what it does. One
+	that plays is `pressed` for as long as the wheel goes its way. Its colour then is the theme's, so
+	a border, which only forced colours show, marks it there.
+-->
+{#snippet control(label: string, drawing: string, press: () => void, pressed?: boolean)}
+	<button
+		type="button"
+		aria-pressed={pressed}
+		onclick={press}
+		class="relative grid size-11 place-items-center rounded-md text-ink-muted hover:text-ink focus-visible:z-1 aria-pressed:border aria-pressed:border-transparent aria-pressed:bg-accent aria-pressed:text-on-accent"
+	>
+		<svg
+			aria-hidden="true"
+			viewBox="0 0 24 24"
+			class="size-5"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		>
+			<path d={drawing} />
+		</svg>
+		<span class="sr-only">{label}</span>
+	</button>
+{/snippet}
 
 {#if failure}
 	<p role="alert" class="mx-auto max-w-prose px-6 py-24 text-lg">
@@ -145,27 +185,21 @@
 				</div>
 			</div>
 		{:else}
+			<!-- In a narrow window there is room for the buttons and not for their name, which is still read out. -->
 			<div
-				role="toolbar"
-				aria-label="Scene tools"
-				class="absolute top-4 right-6 rounded-md bg-surface px-3 py-2 text-sm text-ink"
+				role="group"
+				aria-labelledby="exploded-view"
+				class="absolute top-4 right-6 flex items-center rounded-md bg-surface text-sm text-ink"
 			>
-				<label class="flex items-center gap-3">
-					Exploded view
-					<input
-						type="range"
-						min="0"
-						max="1"
-						step="0.01"
-						value={apart}
-						aria-valuetext={apart === 0 ? 'Assembled' : `${Math.round(apart * 100)}% apart`}
-						oninput={(event) => {
-							apart = event.currentTarget.valueAsNumber;
-							explode?.(apart);
-						}}
-						class="h-11 w-40 accent-accent"
-					/>
-				</label>
+				<span id="exploded-view" class="px-3 max-sm:sr-only">Exploded view</span>
+				{@render control('To the start', 'M6 5v14M19 5v14L9 12Z', () => skip(0))}
+				<!-- For a visitor who asks for less motion the wheel is whole or apart, at once, and is not played. -->
+				<div class="contents motion-reduce:hidden">
+					{@render control('Reverse', 'M16 5v14L5 12Z', () => play(-1), playing === -1)}
+					{@render control('Pause', 'M9 5v14M15 5v14', pause)}
+					{@render control('Forward', 'M8 5v14l11-7Z', () => play(1), playing === 1)}
+				</div>
+				{@render control('To the end', 'M5 5v14l10-7ZM18 5v14', () => skip(1))}
 			</div>
 			{#if status}
 				<p

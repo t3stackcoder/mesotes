@@ -2,12 +2,14 @@
 
 This is where the wheel stands and what is left to do on it. It is written for whoever picks the work up next and has not seen the conversations that produced it.
 
+**All GPU work is on the RTX 4060**, at the owner's word of 9 December 2026. What this file said of any other GPU has been taken out of it.
+
 ## What it is and how to see it
 
 A procedural race wheel (carbon rim, track tyre, drilled disc, six-piston caliper and its brake line, machined upright, and the stub axle it turns on), drawn with Babylon.js 9.39 on WebGPU only. It exists to test the helpers in `apps/web/src/lib/webgpu`.
 
 - The page is `apps/web/src/routes/wheel`. Run `pnpm dev` in `apps/web` and open `/wheel` in a browser that has WebGPU. A loading screen names each step while the wheel is built. Then the camera goes once round the wheel every 24 seconds, until the visitor takes hold of it.
-- A toolbar in the upper right corner of the scene has one slider, "Exploded view". At 0 the wheel is whole. As it is moved, the wheel comes apart along its axle into every part that unbolts.
+- Five buttons in the upper right corner of the scene, named "Exploded view", play the wheel apart along its axle into every part that unbolts, and back together: to the start, reverse, pause, forward, to the end. Played, it takes ten seconds each way. The two at the ends take one second.
 - The landing page links to it from the last of its sections on what a visitor gets (`#detail`).
 - A dev server that was running while Babylon was upgraded from 9.38.1 to 9.39.0 fails with `createMultipleRenderTarget is not a function`: its dependency cache holds both versions. Restart it.
 
@@ -43,6 +45,13 @@ Four passes are committed on `main`: the first version (`f5aed5d`), a second tha
 - Changed: this file, and `.gitignore`.
 - The plan asks that pictures of every new part be kept for the owner to judge the work by. They are in `exploded-view-pairs`, at the root of the working copy, and are not in the repository: 260 MB of stills, which `.gitignore` keeps out at the owner's word. What is in that folder is under "What passed on the last run".
 
+**An eighth change is on `main` too**, in the commit after `40b043f`. The owner found the slider too jerky when it was left to the visitor to move. They asked for buttons in its place (forward, reverse and pause, and one to each end), for a steady pace, and for motion that is smooth.
+
+- It changed, in `apps/web/src/lib/webgpu`: `effects.ts`, `engine.ts`, `hardware.ts`, `tuner.ts`.
+- In `apps/web/src/routes/wheel`: `+page.svelte`, `parts.ts`, `stage.ts`, `wheel.ts`.
+- Changed: this file, and `README.md`, where it describes the four helpers.
+- With it the owner asked two things of this file: that it say nothing of any GPU but the 4060, and that everything it listed as not done be closed. See "Closed, and not done".
+
 ### What the second pass did
 
 - **Lighting.** A second softbox and a second shadowed lamp stand behind the wheel, opposite the key, so the disc's back and the upright are lit from behind and nothing shines through the brake. A lamp puts no highlight on lacquer, which mirrors the softboxes already. The floor is brightest under the wheel and falls away into the dark. The rubber is darker and its sidewall smoother.
@@ -52,7 +61,7 @@ Four passes are committed on `main`: the first version (`f5aed5d`), a second tha
 - **Level changes after loading**, which looked like the page reloading:
   - A level that fails before it has held for a second is never climbed to again, on the way down as on the way up.
   - A step up to the next tier asks for two thirds of a frame's time to spare, not half.
-  - Only the key lamp's shadow hardens at contact, and every shadow map is drawn once, since nothing under the lamps moves. High detail took the GPU 6.6 ms a frame with one shadowed lamp, 13.5 ms when the second was added, and 8.2 ms after this.
+  - Only the key lamp's shadow hardens at contact, and every shadow map is drawn once, since nothing under the lamps moves.
 - **Two faults found on the way.** Shadow casters were set back along their normals, which parted the two sides of every hard edge and let streaks of light through the tyre onto the floor, plain to see at medium and low detail. And the camera's tween, killed while it waited for new effects, set off again when they were ready.
 
 ### What the third pass did
@@ -103,15 +112,12 @@ It was asked for because the small parts still looked like a toy's: the caliper 
 - **Shaders.** Babylon writes a part's shaders when the part is first asked whether it is ready, and `scene.whenReadyAsync()` asks every part in one go. The GPU process then read them in runs, and showed nothing for 60 to 170 ms at a time. `stage.ts` now asks the parts one at a time, and waits for a frame after each that needed new shaders. The process reads one part's shaders, shows a frame, and reads the next.
 - **Pipelines.** A part's pipelines are compiled when it is first drawn, each on a thread of the GPU process, and Chrome gives that process the processor before it gives it to the page. Drawn all at once, the parts had 24 to 29 pipelines compiling on a machine with 24 threads. The page got no processor, Chrome judged it unresponsive (`ThrottleUnresponsiveClient` in the trace) and stopped asking it for frames, and the light stood still for half a second. `effects.ts` now takes the casters out of the frame when it goes off stage, and lets them back in after each frame, as many as there is room for: no more pipelines compile at once than half the machine's threads. It does so at a change of tier as at the first picture.
 - **Chrome keeps what it compiles.** On a second visit it reads shaders and pipelines from its disk, and the light never stopped for longer than 0.1 seconds, before these changes as after them. What is described here is a first visit, or the first after the shaders change, which is what anyone working on the wheel sees each time.
-- The figures are under "What passed on the last run", and what still stops the light is under "Left to do".
+- The figures are under "What passed on the last run", and what still stops the light is under "Closed, and not done".
 
 **The RTX 4060.** The wheel has now been drawn on it, in headless Chrome and in a window, both started with `--force_high_performance_gpu`.
 
-- **It is drawn the same.** Ten views at high detail differ from the Radeon's by 0.3 to 2.2 of 255 a channel on average. Two loads on the Radeon differ by 0.1 to 1.8, since each load grains its metals afresh.
-- **The tuner climbs to ultra and holds.** It starts at high detail, as the probe says, and is at ultra at 100% resolution within 12 seconds, where a frame takes the GPU 3.6 to 4.4 ms. The Radeon holds high detail, at 9.3 to 9.7 ms.
-- **The first picture comes about a second later than on the Radeon**: 12.9, 10.9 and 9.7 seconds against 10.5, 10.5 and 9.9, taken in turn while the machine ran slowly. All of that second is before the wheel is built. Chrome takes 2 to 3 seconds to hand the page the 4060, and under one to hand it the Radeon.
-- **The light stops as it does on the Radeon.**
-- **The owner's own Chrome still draws on the Radeon**, and which GPU it uses is theirs to choose. See "Left to do".
+- **The tuner climbs to ultra and holds.** It starts at high detail, as the probe says, and is at ultra at 100% resolution within 12 seconds, where a frame takes the GPU 3.6 to 4.4 ms. In headless Chrome at 1440×900 it still does. In a larger window it holds lower: see the eighth change.
+- **Chrome takes 2 to 3 seconds to hand the page the 4060**, before the wheel is built. The first picture came after 12.9, 10.9 and 9.7 seconds, taken while the machine ran slowly.
 
 ### What the fifth pass did
 
@@ -160,6 +166,8 @@ The report names four changes, in the order of what each would gain, and gives a
 ### What the seventh pass did
 
 The owner asked for an exploded view, and for the axle the wheel never had: its hub was a nut on the end of nothing, and the upright had no bore for one. The plan set a bar for every part the view would show, and held to one thing throughout: at slider 0 the picture is the one drawn before. How far that held is under "What can be seen".
+
+**The eighth change took the slider away**, and what this account says of `stage.ts`, `effects.ts` and `+page.svelte` is as the seventh pass left them. Where it says slider 0 and slider 1, read the wheel whole and the wheel all apart: the amount `explode` takes is the same, and so are the stretches.
 
 **The slider** (`+page.svelte`). A toolbar pinned in the upper right corner of the scene, with one tool: a range input in a label, "Exploded view", from 0 to 1 in steps of 0.01. To a screen reader it says "Assembled", or "40% apart". `showWheel` now resolves with `{ explode, dispose }`, where it resolved with a function.
 
@@ -221,7 +229,77 @@ The owner asked for an exploded view, and for the axle the wheel never had: its 
 - A pad's lining is 2 mm thinner than it was, and the pistons stand 2.2 mm out of the wall, to make room for the plate and the shim.
 - The hose lifts 22 mm off the caliper's crown when its group opens, so that the lower seal and the crown's face can be seen. A hose would not stretch so.
 
+### What the eighth change did
+
+The owner said the slider was too jerky when it was left to the visitor to move. They asked for buttons that play the wheel apart and back at a steady pace, with a pause, and for one to each end. The ends were first to be reached at once, and were then given a second each.
+
+**Why it was jerky**, measured before anything was changed, in headless Chrome at 1440×900 and ultra detail, on this laptop's display of 240 frames a second.
+
+- **The wheel went where the hand was**, whenever the browser said the hand had moved. `explode` ran 2.2 times for each frame drawn.
+- **Frames did not come evenly, even with the wheel whole.** The display asks the page for a frame every 4.2 ms, and a frame took the page 7.7. Frames came one to five of the display's frames apart. Dragged, they came 12.5 to 37.7 ms apart.
+- **A frame the wheel moved in took the page 14 ms.** Five of them were the two shadow maps, and nearly one was the lamps fitting their frustums round the casters, three times each in a frame.
+
+**The buttons** (`+page.svelte`). Where the slider was, a group named "Exploded view" holds five buttons, each 44 px square, with a drawing and a name that is read out: "To the start", "Reverse", "Pause", "Forward" and "To the end".
+
+- "Forward" and "Reverse" are pressed (`aria-pressed`) for as long as the wheel goes their way. They are let go when it arrives, when it is paused, and when it is sent to an end.
+- In a window narrower than 640 px the group's name is not shown, and is still read out.
+- **For a visitor who asks for less motion there are only the two ends**, and each takes the wheel there at once. Such a visitor cannot stop the wheel part of the way apart. That was chosen, and not asked for: the site's rule is that nothing moves for them.
+- The header's switch that pauses animations does not stop the wheel, which moves only when it is asked to.
+
+**Playing** (`stage.ts`). `showWheel` resolves with `{ play, skip, pause, dispose }`, where it resolved with `{ explode, dispose }`.
+
+- `play` goes toward either end at ten seconds for the whole way (`PLAY`), and says when it has arrived. The pace is even. Each piece still eases in and out of its own stretch, so no part sets off or stops with a jolt.
+- `skip` goes to either end in one second (`SKIP`), setting off and arriving gently. `pause` stops the wheel where it is.
+- **The wheel is placed in the render loop, once for each frame drawn, by the frame's own time** (`document.timeline.currentTime`). That is the time the browser shows the frame from, and does not depend on when the page came to draw it. The wheel is not moved by gsap, whose clock is the page's, nor by any event.
+- `place` is what `explode` was in `stage.ts`. It sets the parts, the camera and the lamps' ranges, and has the shadows drawn again.
+- While new effects are staged the wheel waits, as the camera does, and goes on from where the picture left it.
+
+**One frame in each frame budget** (`engine.ts`, `hardware.ts`).
+
+- **The engine begins a frame only when a frame budget has passed since it began the last** (`customAnimationFrameRequester`). On this display every frame is then on the screen for four of the display's frames. Babylon's own `maxFPS` was tried first, and gave threes and fives among the fours.
+- **The frame budget is a whole number of the display's frames**: as many as fit in a sixtieth of a second. It was a sixtieth of a second on any faster display, which on this one is the same.
+- **The probe reads the display more closely.** At 240 frames a second exactly four fit, and a display read a fortieth slow was taken to fit three. The engine then asked for a frame every 12.5 ms, which the wheel does not hold, and on two of those loads the tuner stepped down as far as medium detail. It happened on three loads of 28 in a window, with three ways of reading the display that all began from the median of nine frames: a page that is loading misses most of its frames. The probe now takes the third shortest interval of its nine, and the mean of those near it. And a display within a twentieth of a whole number of frames to a sixtieth is taken to have that number.
+- **Three frames may wait on the GPU, where two could** (`maxFramesInFlight`). With two, the engine put off three or four frames in ten while the wheel was played, by one of the display's frames or two, though the GPU was done with each frame in 9 to 12 ms.
+
+**The tuner holds its level while the wheel moves** (`tuner.ts`). `autoTune` returns `{ stop, excuse }`, where it returned a function that stopped it. `stage.ts` calls `excuse` in each frame the wheel moves in, and the second that frame falls in is not judged. A frame the wheel moves in costs more than the frames the level was found on, and a change of level stops the wheel until the new effects are made.
+
+**Shadows** (`effects.ts`, `parts.ts`, `wheel.ts`).
+
+- **What is laid on a face casts no shadow of its own**: writing, patches, stripes of lacquer and faced seats (`lay` and `casts` in `parts.ts`). `createWheel` returns `casters` beside `meshes`, and `createEffects` takes both: it stages every mesh, and gives the lamps the casters. 204 of the wheel's 293 meshes cast, where all did.
+- **A lamp fits its frustum round the casters only when its map is drawn** (`redrawShadows`). Babylon fitted it for every map and every pass of every frame.
+
+**Tried, and not kept.**
+
+- `alwaysSelectAsActiveMesh` on every part, freezing every material, and leaving a piece alone when it has gone no further since the last frame. None made a difference that could be measured.
+- Drawing the two shadow maps in turn, a frame each. It was timed and not looked at. By the arithmetic, a part that moves against a map a frame old is further from where the map has it than the shadows' bias allows, at the pace of a skip.
+- Babylon's snapshot rendering in its fast mode, which was read and not tried. What moves must then be sent to the GPU by hand, the lamps' matrices among it, and the frame recorded again at each change of tier.
+
 ### What passed on the last run
+
+After the eighth change:
+
+- `pnpm check` and `pnpm build` in `apps/web`, after the final change. No unused import or local in the wheel's folder or the helpers', by `tsc --noUnusedLocals`.
+- `wheel.spec.ts`, against `pnpm preview` of that build: 2 passed. **`pnpm test:e2e` was not run.** It rebuilds the Docker stack, and no page that the other tests open was touched. No automated test draws the wheel or presses a button.
+- **The buttons by keyboard**, in headless Chrome. They are the eighth to the twelfth stops of the Tab key, after the canvas, and each shows a focus ring 3 px wide. Enter and Space press them. Each is 44 px square. The group is 340 px by 44, and 220 px in a window 360 px wide, where the page is no wider than the window.
+- **What the buttons do**, read off the camera by a script.
+  - "To the end" and "To the start" arrive in 1.0 seconds, twice each.
+  - "Forward" is pressed while the wheel plays. It is let go when the wheel arrives, at "Pause", at "Reverse" and at "To the end". Ten seconds of "Reverse" from the end bring the wheel back whole, and "Reverse" is let go.
+  - Paused, the wheel is where it was a second and a half later.
+  - With less motion asked for, only the two ends are there, each arrives within a tenth of a second, and the camera does not turn.
+- **axe**, by its A, AA, AAA and best-practice rules, with the wheel whole, apart and being played, with less motion asked for, and in the narrow window: no violations, and 41 to 44 rules passed.
+- **By eye**, in stills from headless Chrome: the group with "Forward" pressed, with a button focused, and in the narrow window, and the wheel paused part of the way and all apart. A still says nothing of how it moves. What follows counts frames.
+- **Frames in a window**: Chrome maximised on the laptop's own display, at its pixel ratio of 1.5, with a canvas of 2538×1296, on the production build, and the tuner as a visitor has it. The tuner held high detail at 100% resolution throughout, where a frame takes the GPU 8 to 12 ms. Three runs, one after the other:
+  - Whole: 295 of 298 frames, 298 of 299 and 296 of 298 came four of the display's frames after the last, which is 16.7 ms.
+  - Played forward, for 9.6 seconds: 475 of 553, 458 of 550 and 559 of 571. Of the rest, all but 8, 6 and 2 came one of the display's frames late, at 20.8 ms. The longest was 29.2, 25.1 and 25.0 ms.
+  - Played in reverse: 464 of 549, 417 of 539 and 530 of 566. The longest was 29.4, 29.4 and 21.1 ms.
+  - To the start: 50 of 57, 46 of 56 and 58 of 58. To the end: 41 of 54, 54 of 58 and 55 of 58.
+- **Two frames waiting on the GPU against three**, taken in turn in such a window on the dev server, with the tuner kept at high detail and 100%. Played forward, 259 of 489 frames and 372 of 523 came 16.7 ms after the last with two, and 512 of 560 and 455 of 548 with three. With no limit, 488 of 555.
+- **Frames in headless Chrome** at 1440×900 and ultra detail, as they were measured before the change. Whole: 296 of 298 came 16.7 ms after the last. Played forward and in reverse: 416 of 513 each, and the longest 25.2 and 29.3 ms. A frame the wheel moves in takes the page 10 to 13 ms by the run, where it took 14.
+- **The same, on the Docker stack**, whose web container was built again from the final working tree. Two runs. Whole: 294 of 298 in both. Played forward: 531 of 566 and 522 of 563. In reverse: 532 of 566 and 497 of 559. Of the played frames, all the rest came one of the display's frames late, but for one of 33.5 ms.
+- **The tuner, with a frame the wheel moves in made to cost 14 ms more** by a script: it held ultra detail through ten seconds of play, and after. With `excuse` taken out it stepped down twice in those ten seconds, to high detail at 80%, and to medium after.
+- **The picture with what is laid casting again, and without**: ten views at ultra detail, five with the wheel whole and five apart, two of each from close by. At most one pixel of 1.2 million differs by over 8 of 255, and none by over 40. The same comparison saw 3,114 pixels change when the tread was kept from casting, and none between two drawings of the same.
+- **The probe.** Over the frame times recorded from 14 loads in a window, six of them with twenty other processes busy, it was tried on every run of nine frames among each load's first sixteen. It read the display right in all 112. The median alone was wrong in 34. Then ten loads of ten in a window each gave a frame every 16.7 ms.
+- **Every figure of this change was taken with Windows on its "Power saver" plan**, which the laptop was on. What they would be on another plan was not measured.
 
 After the seventh pass:
 
@@ -259,16 +337,16 @@ After the fifth pass:
 
 After the fourth pass, and not taken again since:
 
+- **Only the lines here that name the 4060 were taken on it.**
 - `pnpm check` and `pnpm build` in `apps/web`, after the final change. No unused import or local, by `tsc --noUnusedLocals`.
 - `pnpm test:e2e`, the whole suite against the Docker stack rebuilt from the final working tree: 76 passed and 1 failed. The failure is not the wheel's, and is in the last commit too (see below). No automated test draws the wheel.
 - By eye, in headless Chrome at 1440×900:
-  - On the Radeon at high detail: ten views round the wheel, and, closer than a visitor gets, each mark and stripe, the plate, the hose's label, the weights, the rim's label, the clip and the tread's slots.
-  - On the Radeon at low and at medium detail: the opening view, and the closest views from behind and from in front.
+  - At high detail: ten views round the wheel, and, closer than a visitor gets, each mark and stripe, the plate, the hose's label, the weights, the rim's label, the clip and the tread's slots.
+  - At low and at medium detail: the opening view, and the closest views from behind and from in front.
   - On the 4060 at high and at ultra detail: the same ten views.
 - A change of tier with the casters let in a few at a time: started at ultra on a canvas of twice the pixels each way, the tuner stepped down to high and then to medium, and the wheel was whole after each, shadows included.
 - **Every time in this file depends on what else the machine was doing.** In this pass the same load took 4 seconds, 8, and 10, at different hours: the laptop had restarted, and ran at half its speed for a while. Only figures taken in turn, one after the other, are compared here.
 - **The cost of this pass in time**, to the first picture on the dev server, taken in turn: 4.1, 4.1 and 4.0 seconds, against 3.5, 3.6 and 3.4 at the last commit. Building the new parts is 0.2 of the 0.6 seconds. Their shaders and pipelines are most of the rest, and the two changes to loading are 0.1 to 0.2 (4.2, 4.2 and 4.1 with them, against 4.2, 4.0 and 3.9 without).
-- **The cost in frame time**, at high detail in the opening view: the GPU takes 9.4 ms a frame, where it took 8.8.
 - **The frames shown, on a first visit**, in a window on the laptop's own display, which shows 60 frames a second. These count frames, not the light's movement in them: see "The light, watched" below. Two loads with the changes to loading and two without, taken in turn:
   - Frames that came two or more late: 6 and 6, against 14 and 13.
   - Time the light stood still in all: 0.44 and 0.41 seconds, against 1.03 and 0.95.
@@ -292,6 +370,27 @@ After the fourth pass, and not taken again since:
 
 ## Left to do
 
+Only what the eighth change left. All that was here before it is under "Closed, and not done".
+
+1. **Nobody has watched the wheel play.** How smooth it is has been counted in frames, under "What passed on the last run", and not seen. The owner asked for it to be smooth, and has not yet looked.
+2. **While it is played, about one frame in six comes one of the display's frames late**: 2 to 23 in a hundred, by the run, at high detail in a maximised window on this laptop.
+   - The wheel is placed by the frame's own time, so it is where it should be in every frame. What is uneven is how long a frame is on the screen: 16.7 ms, or 20.8.
+   - A frame the wheel moves in takes the page 10 to 13 ms and the GPU 9 to 12, where one it stands in takes them 7 and 8 to 11. Both shadow maps are drawn again, 92 draws a lamp, and every part's place is worked out again.
+   - The tuner finds its level on frames the wheel stands in, and leaves little to spare. Two ways on, neither tried: a cheaper shadow pass, with the casters of a piece drawn as one, or a level found with the cost of a moving frame in it, which would lower the detail of the wheel standing still.
+3. **On a display of 60 frames a second a late frame is a whole frame late**, 33 ms where it is 20.8 here. Not measured: this laptop's display shows 240.
+4. **A visitor who asks for less motion sees the wheel whole or all apart, and nothing between.** Steps they could take one at a time, each at once, were thought of and not built.
+5. **Not checked.**
+   - The buttons by touch, or with a screen reader: their names and pressed states were read from the page by a script.
+   - The medium and low tiers while the wheel is played. The tuner held high detail or ultra wherever it was measured.
+   - Any browser but Chrome.
+   - `pnpm test:e2e`, the whole suite.
+
+## Closed, and not done
+
+**The owner closed everything under this heading on 9 December 2026.** None of it was done, and none of it is waiting to be done. It is kept because it is still true of the wheel, so that whoever meets one of these knows it has been seen and set aside. Take one up only if the owner asks for it.
+
+The owner asked that anything not classed as done be closed. That was taken to mean this list as it stood, and not that the things on it be done. What the list said of the slider has been taken out or reworded, and so has what it said of any GPU but the 4060.
+
 ### What still stops the light
 
 On a first visit it still stops, for these. A second visit has the first, at 0.09 seconds, and two of the third. Watched, a first visit has one stop that the eye can catch, which is the second of these. The page's own work no longer stops the light at all.
@@ -300,13 +399,6 @@ On a first visit it still stops, for these. A second visit has the first, at 0.0
 2. **0.17 seconds at the first frame, and 0.5 to 0.76 with the machine at half speed.** This is the longest stop left. Babylon makes the pipelines of its post-processes (ambient occlusion, bloom and tone mapping: nine pipelines) in the frame that first needs them, on that thread. It says so where it documents `asynchronousPipelineCreation`: "Other draws (the bounding boxes of occlusion queries, post-processes, sprites, particles...) still create their pipelines synchronously". Its `engine.createRenderPipelineAsync` makes a pipeline ahead of time for a mesh, and nothing public does it for a post-process. Two ways on, neither tried: ask Babylon for it, or draw each post-process once before the first frame, a frame apart, into a target of the same format.
 3. **About 0.05 seconds, three or four times**: as the engine starts, when the studio's environment is drawn, and at the first frames off stage and on.
 4. **The shaders themselves.** One part's shaders take the GPU process 10 to 45 ms to read, by the machine's speed, and there are 29 parts' worth. It shows a frame between each two. On a fast machine that cannot be seen. On a slow one the light turns at 20 frames a second for a second.
-
-### Which GPU Chrome draws on
-
-The owner's Chrome draws the wheel on the Radeon, and the page cannot change that: Chrome on Windows ignores `powerPreference` (https://crbug.com/369219127), as the last handoff found. There are two ways to give it the 4060, and both are the owner's to take, since both change their browser for every site.
-
-- Start Chrome with `--force_high_performance_gpu`. Tried, in a window: the line under the wheel says `nvidia lovelace`. A Chrome that is already running ignores the flag, so every one of its windows must be closed first.
-- Give `chrome.exe` a preference in Windows: Settings, System, Display, Graphics, and "High performance". Not tried. Windows holds no preference for it now.
 
 ### What can be seen
 
@@ -320,18 +412,17 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 8. **The weave of a spoke's foot and the weave of the barrel meet at an angle** along the foot's edge. They are two parts with two layups, as they were. The report asked that the fibre follow the turn, and it does, up to that edge.
 9. **Views from behind are a little darker** than before the fifth pass, since the card there is a third as wide. Nothing was added to make up for it.
 10. **The upright's three arms end where the car's suspension and steering would begin, and each joint's nut holds nothing.** Its stud stands on the arm's face and stops there: the arm's end is solid, and no joint is modelled. The stud also runs along the axle, which no suspension joint does, so a real joint would mean reshaping the arms' ends. The owner asked what the nuts do, was told this, and chose to leave them.
-11. **At slider 0 the picture is not quite the one drawn before the seventh pass.** The plan allowed three changes: the front of the upright's housing is 6 mm further back, the bearings' ring shows its spigot from behind, and the bell's screws are turned 2°. There are these as well, each small, and each can be found in `exploded-view-pairs/assembled`:
+11. **Whole, the picture is not quite the one drawn before the seventh pass.** The plan allowed three changes: the front of the upright's housing is 6 mm further back, the bearings' ring shows its spigot from behind, and the bell's screws are turned 2°. There are these as well, each small, and each can be found in `exploded-view-pairs/assembled`:
     - Vanes show through the disc's holes and between its plates, where there was nothing.
     - The inner edge of the disc's back plate is dark and grained.
     - Through the caliper's windows, the pads' eyes and the forked ends of the springs show, and so does the gap of 2.2 mm between a pad and the wall, where a piston now stands.
     - The lobes of the axle's flange show from behind.
     - The casting is dished beside its lower lug, which is 186 pixels of one view.
 12. **Apart, a visitor's camera can go in among the parts.** It comes no nearer than 0.45 m to its target, as before, but its target is now the middle of the spread, which is on the axle between the bell and the disc, and the parts stand along the axle for 0.84 m each way from there. The caliper lifts out to where the camera turns, and the camera passes within centimetres of it. From straight behind, the camera at its nearest is inside the upright, which is then not drawn. The plan scales the camera's distance and its furthest limit with the spread and leaves its nearest alone, and so does the code. A visitor who could not come this near could not look closely at any part either. Which it should be is the owner's to choose. It has been put to them, and they have not said.
-13. **While the slider is dragged, a frame comes every 16.5 to 19.7 ms on the 4060 at ultra detail**, and the tuner steps down at 20. Every move of the slider redraws both shadow maps. A slower GPU was not tried at the end of the pass: its tuner may step down during a drag.
-14. **The lines of a turned finish shimmer into a weave from about 0.15 m**, on the axle's spacers as on the nut that holds the wheel on, which is older. They are 0.2 mm apart. Ground steel did the same and worse, until its lines were made shallower. A turned part's lines are as deep as they were.
-15. **The caliper's casting, from close.** The boss of each port has a ragged skirt at every tier, as it had before this pass, and it can be seen with the wheel whole. The casting's fillets show their facets in what they mirror. A few small facets are left where the dish beside the lower lug meets the fillet.
-16. **The pads.** The edges of a pad's plate are sharp, where the bar asks that an edge be broken. Its end tabs bear on nothing: the casting has no walls for them. The pins go through the walls of the windows, which have no holes for them. The rings rubbed on a shim's back are even and clean, and read as drawn more than as worn.
-17. **Smaller things the bar would send back.** The banjo bolt is drilled up its end, and has no hole across it for the fluid to come in by. The valve's nut is the kit's plain `nut`, with nothing written on it. The hose's nut leaves the union about 10° off the union's axis, since the hose goes with the caliper, which lifts straight out from the axle. Ground steel blooms brightly under the key lamp.
+13. **The lines of a turned finish shimmer into a weave from about 0.15 m**, on the axle's spacers as on the nut that holds the wheel on, which is older. They are 0.2 mm apart. Ground steel did the same and worse, until its lines were made shallower. A turned part's lines are as deep as they were.
+14. **The caliper's casting, from close.** The boss of each port has a ragged skirt at every tier, as it had before this pass, and it can be seen with the wheel whole. The casting's fillets show their facets in what they mirror. A few small facets are left where the dish beside the lower lug meets the fillet.
+15. **The pads.** The edges of a pad's plate are sharp, where the bar asks that an edge be broken. Its end tabs bear on nothing: the casting has no walls for them. The pins go through the walls of the windows, which have no holes for them. The rings rubbed on a shim's back are even and clean, and read as drawn more than as worn.
+16. **Smaller things the bar would send back.** The banjo bolt is drilled up its end, and has no hole across it for the fluid to come in by. The valve's nut is the kit's plain `nut`, with nothing written on it. The hose's nut leaves the union about 10° off the union's axis, since the hose goes with the caliper, which lifts straight out from the axle. Ground steel blooms brightly under the key lamp.
 
 ### Found, and not the wheel's
 
@@ -341,21 +432,20 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 ### Not checked
 
 - **The owner has not said how the seventh pass looks.** They were given the page to look at, and asked for the pass to be committed. The plan says the bar is judged by eye, and first by the agent's. Every judgement in this file's account of that pass is the agent's, on still pictures. The pictures are in `exploded-view-pairs` so that the owner can judge the same things.
-- The seventh pass was looked at on the 4060 only, in headless Chrome, and in stills. Nobody has watched the slider move in a window, and the Radeon was not used. What the hidden parts cost a frame on the Radeon, which holds high detail with less to spare, was not measured.
+- The seventh pass was looked at in headless Chrome, and in stills.
 - With the wheel apart, a visitor can bring the camera nearer to the caliper, the upright, the bell, the disc and the axle than the stills of step 5 were taken from. Those parts were not judged from there. One still from each of seven sides was taken with the camera at its nearest, and looked at for faults and not against the bar.
 - The frame time before the pass was not taken in turn with the frame time after it. Whole, the GPU takes 3.4 to 4.0 ms a frame on the 4060, where the fourth pass measured 3.6 to 4.4.
-- The medium and low tiers were looked at with the wheel apart, in the 46 views. They were not looked at whole at the end of the pass, nor at the slider's other stops.
-- The slider was not tried by touch, nor with a screen reader: its name and its value's text were read from the page by a script.
+- The medium and low tiers were looked at with the wheel apart, in the 46 views. They were not looked at whole at the end of the pass, nor part of the way apart.
 - `drilled` and the other changes to `geometry.ts` have no automated test, as that file has none. They were looked at on the wheel.
-- **The sixth change.** The owner looked at it in their own Chrome, on the local Docker stack rebuilt from the working tree, and said the nuts look great. The agent looked at it on the 4060 only, at the tier the probe gives it. `pnpm test:e2e` was not run after it: no test draws the wheel. What its three new marks cost in time to the first picture was not measured.
+- **The sixth change.** The owner looked at it in their own Chrome, on the local Docker stack rebuilt from the working tree, and said the nuts look great. The agent looked at it on the 4060, at the tier the probe gives it. `pnpm test:e2e` was not run after it: no test draws the wheel. What its three new marks cost in time to the first picture was not measured.
 - **The owner has not looked at the fifth pass.** Its checks were made by the agent that did the work, on still pictures. The report asks that the wheel be turned slowly from 315° through 0°, and that the highlight be watched as it crosses the disc. Stills at steps of 15° to 25° stand in for both.
-- The fifth pass was looked at on the 4060 only. The Radeon was not used.
 - What the fifth pass costs in time to the first picture was not measured against the commit before it. On the dev server the first picture came after 7.5 to 9.7 seconds over a dozen loads, with other work running on the machine. It adds 40 points around each spoke where there were 20 and 16 rings along it, a picture of 128 texels a side for the floor, and two small pictures of roughness.
 - No browser other than Chrome.
 - The owner has not said how the light looks since it was made a `div`. A script has read its angle off the pictures Chrome showed, which is nearer to looking than counting frames was, and is still not a person's eye.
 - Nothing was traced with a slow machine and the old and the new loading taken in turn. The half-speed figures above were taken as the machine happened to slow down.
 - The 4060's figures are from one or three loads each.
 - `geometry.ts` has no automated test. Its changes were looked at on the wheel.
+
 ## What will catch you out
 
 - **Babylon's `RawTexture` clamps at its edges by default.** `dataTexture` in `textures.ts` sets it to tile. A texture that must not tile has to be set back, as the centre cap's and the floor's are.
@@ -363,16 +453,21 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 - **Rubber is nearly black** (albedo 0.022), so the lamps are bright (5 and 4).
 - **Bare metal and lacquer take no highlight from a lamp** (`materials.ts`), and a metal takes no other light from one, so no lamp's shadow falls on bare metal. It is lit by the room, and shaded by ambient occlusion. A third of the highlight was tried: it brought the haze back and no shadow that could be seen.
 - **Ambient occlusion shades nothing shallower than its `epsilon`**, which Babylon starts at 2 cm (`effects.ts`). At 1 mm, with a radius of 2 cm, it shades seats and nothing further apart than that. The low tier has none.
-- **The shadow that hardens at contact reads its map many times a pixel.** On a map of 4096 it cost 12.5 ms a frame on the 890M, against 2.9 ms on one of 2048. `effects.ts` holds that map to 2048.
+- **The shadow that hardens at contact reads its map many times a pixel.** On a map of 4096 those reads cost four times what they cost on one of 2048, and show nothing more. `effects.ts` holds that map to 2048.
 - **The tuner starts lower on a canvas of many pixels**, but the parts are built once, at the probe's tier (`stage.ts`). Only the effects and the resolution follow the tuner.
 - **Fasteners are built about the z axis, standing on z = 0** (`parts.ts`), then turned with `aim` or a rotation and moved. A ring of one may be at radius 0, to close it.
 - **A sculpted part's texture coordinates are laid over it as over a box** (`tile` in `sculpt.ts`), which suits a finish that runs no one way. Where two sides of the box meet, the pattern doesn't.
 - **The floor takes little from the room** (`environmentIntensity` 0.15, in `stage.ts`). A floor that mirrored the softboxes as the wheel does would be grey to the horizon.
-- **Shadow maps are drawn once**, when the first whole frame is on stage (`effects.ts`), and once more each time the slider moves (`redrawShadows`). Anything else that is made to move under the lamps must ask for that too, or it will leave its shadow behind.
+- **Shadow maps are drawn once**, when the first whole frame is on stage (`effects.ts`), and once more in each frame the wheel moves in (`redrawShadows`, which `place` in `stage.ts` calls). Anything else that is made to move under the lamps must ask for that too, or it will leave its shadow behind. A lamp's frustum is fitted to the casters only then.
 - **A part that is not in a piece stays where it was built** when the wheel comes apart, and casts no shadow: `wheel.ts` gathers its meshes from the pieces. A mark, a stripe of lacquer or a faced seat is a mesh of its own, and goes in the piece of the part it is on.
+- **What the kit lays on a face casts no shadow** (`lay` in `parts.ts`): writing, patches, stripes and faced seats. A new kind of part that stands 0.04 mm proud of a face should be laid too. One that stands clear of what it is on should not, or it will lose its shadow.
+- **The wheel is moved in the render loop, by the frame's own time** (`document.timeline.currentTime`, in `stage.ts`). Move anything else that is to move with it there too, and call the tuner's `excuse` in each such frame. Moved from an event or by gsap, it goes where the page's clock says, which is not where the frame is shown from.
+- **The engine draws one frame in each frame budget, not one for each frame the display asks for** (`engine.ts`). On this laptop that is one in four. A script that counts `requestAnimationFrame` counts the display's frames. Count the engine's (`onEndFrameObservable`), or, on a build, the times the canvas is asked for its picture (`getCurrentTexture`).
+- **The line under the wheel says when the display was read wrong.** On this laptop it should say "a frame every 16.7 ms". If it says 12.5, the probe read the display's interval too long (see the eighth change), and the tuner may step down.
+- **Babylon puts a frame off while too many are still on the GPU** (`maxFramesInFlight` in `engine.ts`), and counts a frame as there until the GPU reports it done. At two, a frame was often not yet reported done when the frame after the next was due, though the GPU took 9 to 12 ms of the 16.7 over each.
 - **A piece's moves are in the frame it was built in.** Every such frame is turned about the axle and no other way, which is how `explode` in `wheel.ts` can say how far the wheel reaches along the axle from the moves alone. A piece under a node that leans would make that wrong.
-- **A piece that must wait for another has a later stretch of the slider.** The pad pins, the springs and the pads have stretches of their own inside the last one (`PINS`, `SPRINGS`, `PADS` in `caliper.ts`).
-- **`explode` in `stage.ts` moves the camera by how much the spread has grown since it was last called**, not to a distance worked out afresh. That keeps a visitor's own zoom, and undoes itself on the way back.
+- **A piece that must wait for another has a later stretch.** The pad pins, the springs and the pads have stretches of their own inside the last one (`PINS`, `SPRINGS`, `PADS` in `caliper.ts`).
+- **`place` in `stage.ts` moves the camera by how much the spread has grown since it was last called**, not to a distance worked out afresh. That keeps a visitor's own zoom, and undoes itself on the way back.
 - **A hole smaller than a cell is not sculpted.** The solid has a wider well where the hole is, and a faced seat is laid over the well, with the hole's own wall and thread: `spotFace` over the `WELLS` in `caliper.ts` and over the ears in `upright.ts`, and a `drilled` ring over the sinking in the back of the upright's housing.
 - **Where a fillet would come down on a face that must stay flat, hollow the solid smoothly clear of the face** (`DISH` in `caliper.ts`). A sharp cut there leaves a sliver finer than a cell, which comes out ragged.
 - **The lines of a finish glitter into a weave from close when they are deep.** `SURFACES.ground` in `parts.ts` has them at 0.06 of a texel for that reason.
@@ -390,13 +485,18 @@ The owner's Chrome draws the wheel on the Radeon, and the page cannot change tha
 - **Babylon makes no shaders until its table of reflections is ready** (`scene.environmentBRDFTexture`), and the table's load event fires before it is. `stage.ts` asks it until it says so.
 - **The casters are out of the frame while effects are staged** (`effects.ts`), and come back as their pipelines compile. A caster that is disabled when the effects are made is left as it is.
 - **Chrome keeps the shaders and pipelines it has compiled, by profile.** A browser a script starts has a new profile, so it sees a first visit every time. Playwright's `launchPersistentContext` sees a second.
-- **Headless Chrome shows 240 frames a second on this laptop, and a window shows 60.** A stop is counted from the frames the GPU process swaps (`SwapBuffers` in a trace), not from `requestAnimationFrame`.
+- **Chrome shows 240 frames a second on this laptop**, headless and in a window on its own display, as measured on 9 December 2026. The fourth pass found 60 in a window. A stop is counted from the frames the GPU process swaps (`SwapBuffers` in a trace), not from `requestAnimationFrame`.
+- **A window that a script opens behind another is drawn once a second**, and the tuner then steps down to its lowest level. Start that Chrome with `--disable-features=CalculateNativeWinOcclusion`, `--disable-backgrounding-occluded-windows` and `--disable-renderer-backgrounding`.
+- **In a maximised window on this laptop the tuner holds high detail at 100% resolution**, where a frame takes the GPU 8 to 11 ms. The canvas is 2538×1296 there, at the display's pixel ratio of 1.5. Headless at 1440×900 it holds ultra.
+- **A check that holds the page for a second or two, as axe does, can make the tuner step down**, and the wheel then waits until the new effects are made. A skip pressed just after such a check had not arrived 1.4 seconds later.
+- **The canvas is blank to `drawImage` until the frame is ended.** Read the picture in the engine's `onEndFrameObservable`, not in the scene's `onAfterRenderObservable`.
+- **A dev server that has run for a long time may answer `504 (Outdated Optimize Dep)`** for a shader no page has asked it for before. The owner's did on 9 December 2026 for `fxaa.fragment`, which the medium and low tiers need, and those tiers then failed to compile there. Restarting the dev server should mend it, and was not tried, since the server was the owner's.
 - **Playwright's `innerText()` waits 30 seconds for an element that has gone.** A script that read the loading screen's step that way made two loads in five look as if they had stalled for 40 seconds.
 - **A mark is turned with its stripe.** `stamped` breaks its writing at angle 0, and the stripe of lacquer that crosses a head is laid in that break.
 - **What lies on a surface stands 0.04 mm proud of it** (`PROUD` in `parts.ts`): marks, labels, tape.
 - **A gsap tween killed while it is paused runs again when it is unpaused.** `stage.ts` forgets the camera's tween when it kills it.
 - **The site's Tailwind theme has no `white` or `black`.** The loading screen's colours are its own, in the page's style block.
-- **Playwright's own Chromium has no GPU.** To see the wheel from a script, launch system Chrome (`channel: 'chrome'`), headless. It draws on the Radeon, and on the 4060 when it is started with `--force_high_performance_gpu`. Two such browsers drawing at once share the GPU, and each one's tuner then measures the other. A visitor comes no nearer than 0.45 m from the wheel's centre, and cannot move the camera's target, so a closer look at a part means setting `camera.lowerRadiusLimit` and `camera.target` from the script. With the wheel apart the target is the middle of the spread (see "What can be seen"). A script moves the slider by setting the input's `value` and sending it an `input` event. Dragging turns the camera about 0.01 radians a pixel: from the opening view, 246 pixels to the right is straight behind and 68 to the left is straight in front.
+- **Playwright's own Chromium has no GPU.** To see the wheel from a script, launch system Chrome (`channel: 'chrome'`), headless, with `--force_high_performance_gpu`, which is what gives it the 4060. Two such browsers drawing at once share the GPU, and each one's tuner then measures the other. A visitor comes no nearer than 0.45 m from the wheel's centre, and cannot move the camera's target, so a closer look at a part means setting `camera.lowerRadiusLimit` and `camera.target` from the script. With the wheel apart the target is the middle of the spread (see "What can be seen"). A script takes the wheel apart by pressing the buttons, which it finds by their names. To stop it part of the way, it presses "Forward" and then "Pause": the whole way takes ten seconds. Dragging turns the camera about 0.01 radians a pixel: from the opening view, 246 pixels to the right is straight behind and 68 to the left is straight in front.
 - **The axle is not one tyre's radius above the floor.** It is at `AXLE_HEIGHT` (`tyre.ts`), 3 mm lower. `TYRE_RADIUS` is the tyre where nothing presses on it.
 - **The footprint is built into the tyre where it stands**, at the bottom of the tread and of both sidewalls, and the floor's shade is a picture made once. A wheel that is made to turn will carry its flat round with it. Turn the rim and what it holds, and leave the tyre's vertices where they are, or work the flat out in the shader.
 - **The floor's shade is worked out from `outlineAt`** (`tyre.ts`), which reads the tyre's section. A tyre of another section is shaded to suit. One that is moved off the middle of the floor is not: `shadeUnderTyre` takes the tyre to stand over the middle of its picture.

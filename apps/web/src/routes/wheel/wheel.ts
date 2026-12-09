@@ -6,7 +6,7 @@ import { loadFont } from '#lib/webgpu/lettering.ts';
 import type { Quality } from '#lib/webgpu/quality.ts';
 import { createAxle } from './axle.ts';
 import { createBrake } from './brake.ts';
-import { along, createFinishes, LEAVING, LETTERS, PARTING, type Piece } from './parts.ts';
+import { along, casts, createFinishes, LEAVING, LETTERS, PARTING, type Piece } from './parts.ts';
 import { createRim } from './rim.ts';
 import { createTyre } from './tyre.ts';
 
@@ -19,7 +19,7 @@ const CLEAR = 0.2;
 /**
  * Builds a 20 inch centre-lock race wheel about the origin: a carbon fibre rim on a track tyre,
  * over a drilled iron brake disc with a six-piston caliper, on the stub axle that turns in its
- * upright. `meshes` is every part, for the shadows.
+ * upright. `meshes` is every part, and `casters` are those of them with a shadow to cast.
  *
  * `explode` takes the wheel apart, by an amount from 0, where it is whole, to 1, and says how far
  * it then reaches along the axle: from `front`, before the wheel, to `back`, behind it. The tyre
@@ -83,7 +83,7 @@ export async function createWheel(scene: Scene, quality: Quality) {
 		pieces.forEach(({ meshes, moves }, index) => {
 			const gone = Vector3.Zero();
 			for (const { by, during } of moves) {
-				// Each move eases in and out of its stretch of the slider.
+				// Each move eases in and out of its stretch.
 				const part = Math.min(Math.max((amount - during[0]) / (during[1] - during[0]), 0), 1);
 				by.scaleAndAddToRef(part * part * (3 - 2 * part), gone);
 			}
@@ -95,5 +95,6 @@ export async function createWheel(scene: Scene, quality: Quality) {
 		return { front, back };
 	};
 
-	return { root, meshes: pieces.flatMap(({ meshes }) => meshes), explode };
+	const meshes = pieces.flatMap((piece) => piece.meshes);
+	return { root, meshes, casters: meshes.filter(casts), explode };
 }

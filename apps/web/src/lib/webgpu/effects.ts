@@ -17,8 +17,9 @@ import type { Quality } from './quality.ts';
 /**
  * Builds everything between the scene's geometry and the screen, at one level of quality: the
  * lamps' shadows, ambient occlusion, bloom, tone mapping and edge smoothing.
- * Distances are in metres, for a subject about a metre across. It stands still under its lamps,
- * the first of which is the key, so their shadows are drawn once and kept. When it has moved,
+ * Distances are in metres, for a subject about a metre across: `parts` is every mesh of it, and
+ * `casters` are those of them with a shadow to cast. It stands still under its lamps, the first
+ * of which is the key, so their shadows are drawn once and kept. When it has moved,
  * `redrawShadows` draws them once more.
  *
  * The scene is drawn in linear light into half-float targets and stays that way until the last
@@ -34,6 +35,7 @@ export function createEffects(
 	scene: Scene,
 	camera: Camera,
 	lamps: DirectionalLight[],
+	parts: AbstractMesh[],
 	casters: AbstractMesh[],
 	quality: Quality
 ) {
@@ -112,13 +114,13 @@ export function createEffects(
 	// A part's pipelines are compiled when it is first drawn, each on a thread of its own, and the
 	// browser gives those threads the processor before it gives it to the page. Drawn all at once,
 	// the parts take every thread the machine has, and the page stands still until they are done.
-	// So the casters leave the frame here, and come back after each frame for as long as fewer
+	// So the parts leave the frame here, and come back after each frame for as long as fewer
 	// pipelines are compiling than would take half the machine's threads.
 	const room = Math.ceil(navigator.hardwareConcurrency / 2);
-	const entering = casters.filter((caster) => caster.isEnabled(false));
-	for (const caster of entering) caster.setEnabled(false);
+	const entering = parts.filter((part) => part.isEnabled(false));
+	for (const part of entering) part.setEnabled(false);
 	const enter = (count: number) => {
-		for (const caster of entering.splice(0, count)) caster.setEnabled(true);
+		for (const part of entering.splice(0, count)) part.setEnabled(true);
 	};
 	let whole = 0;
 	const staging = scene.onAfterRenderObservable.add(() => {
@@ -130,11 +132,13 @@ export function createEffects(
 		camera.outputRenderTarget = null;
 		scene.onAfterRenderObservable.remove(staging);
 		// Nothing a lamp shines on moves, so its shadows are drawn once more, now that every
-		// caster is whole, and kept.
-		for (const shadow of shadows) {
+		// part is whole, and kept. So is the frustum the lamp has fitted round its casters, which
+		// it would otherwise fit again in every frame, and again for each map drawn in it.
+		shadows.forEach((shadow, index) => {
 			const map = shadow.getShadowMap();
 			if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
-		}
+			lamps[index].autoUpdateExtends = false;
+		});
 	});
 
 	return {
@@ -145,10 +149,18 @@ export function createEffects(
 			offstage.dispose();
 			for (const pipeline of pipelines) pipeline.dispose();
 			for (const shadow of shadows) shadow.dispose();
+			for (const lamp of lamps) lamp.autoUpdateExtends = true;
 			scene.resetDrawCache();
 		},
 		redrawShadows() {
-			for (const shadow of shadows) shadow.getShadowMap()?.resetRefreshCounter();
+			shadows.forEach((shadow, index) => {
+				const map = shadow.getShadowMap();
+				if (!map) return;
+				// The lamp fits its frustum round the casters where they now are, for this drawing of them.
+				lamps[index].autoUpdateExtends = true;
+				map.onAfterRenderObservable.addOnce(() => (lamps[index].autoUpdateExtends = false));
+				map.resetRefreshCounter();
+			});
 		}
 	};
 }

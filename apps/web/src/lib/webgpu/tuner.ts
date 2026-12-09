@@ -58,8 +58,12 @@ const SETTLE = 2;
  * of an ordinary one, since a frame's cost grows with them. A start that is too low is drawn
  * smoothly while the tuner climbs from it, and one that is too high is not.
  *
- * `apply` is called with the starting level, and again at each change. Returns a function that
- * stops the tuner.
+ * `apply` is called with the starting level, and again at each change.
+ *
+ * Returns `stop`, which stops the tuner, and `excuse`. A scene that moves a part of itself for a
+ * while draws frames that cost more than its others, and a change of level then would hold the
+ * part still for longer than a lower level would mend. It calls `excuse` in each such frame, and
+ * the second that frame falls in is not judged.
  */
 export function autoTune(
 	engine: WebGPUEngine,
@@ -139,9 +143,15 @@ export function autoTune(
 
 	apply(LEVELS[rung]);
 
-	return () => {
-		document.removeEventListener('visibilitychange', restart);
-		engine.onEndFrameObservable.remove(observer);
-		if (timed) engine.captureGPUFrameTime(false);
+	return {
+		excuse() {
+			// The window now being measured is left unjudged, as one after a change of level is.
+			settling = Math.max(settling, 1);
+		},
+		stop() {
+			document.removeEventListener('visibilitychange', restart);
+			engine.onEndFrameObservable.remove(observer);
+			if (timed) engine.captureGPUFrameTime(false);
+		}
 	};
 }

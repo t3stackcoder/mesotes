@@ -1,6 +1,7 @@
 import '@babylonjs/core/Meshes/instancedMesh.js';
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
+import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh.js';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import type { Scene } from '@babylonjs/core/scene.js';
 import { lattice, meshFrom, revolve, sweep, type ProfilePoint } from '#lib/webgpu/geometry.ts';
@@ -154,7 +155,7 @@ export function written(
 	const [picture, normal] = [dataTexture(scene, texelsOf(sheet), width, rows, true), dataTexture(scene, raised, width, rows)];
 	picture.uScale = normal.uScale = times;
 	band.material = material(scene, name, { ...look, colour: [1, 1, 1], picture, normal });
-	return band;
+	return lay(band);
 }
 
 /**
@@ -188,7 +189,7 @@ export const etched = (build: Build, name: string, metal: Metal, text: string, b
 export function patch({ scene, quality }: Build, name: string, [from, to]: ProfilePoint[], length: number, start: number, texels: number) {
 	const wide = Math.hypot(to[0] - from[0], to[1] - from[1]);
 	const turn = length / (Math.PI * (from[0] + to[0]));
-	const mesh = revolve(name, scene, [from, to], { segments: quality.segments, turn, from: start });
+	const mesh = lay(revolve(name, scene, [from, to], { segments: quality.segments, turn, from: start }));
 	const sheet = createSheet(texels, Math.round((texels * wide) / length), (v) => turn * TURN * (from[0] + v * (to[0] - from[0])), wide);
 	return { mesh, sheet, uScale: 1 / turn };
 }
@@ -289,18 +290,27 @@ export function outline(flat: number, points: 6 | 12 = 6) {
 /** How far what is laid on a face (a mark, a label, a stripe of paint, a cutter's ring) lies proud of it. */
 export const PROUD = 0.00004;
 
+/** What the kit has laid on a face. Its shadow is the face's own, so the lamps' shadows are drawn without it. */
+const laid = new WeakSet<AbstractMesh>();
+const lay = <Laid extends AbstractMesh>(mesh: Laid) => {
+	laid.add(mesh);
+	return mesh;
+};
+/** Whether a mesh has a shadow of its own to cast. A copy has one if the part it copies has. */
+export const casts = (mesh: AbstractMesh) => !laid.has((mesh as InstancedMesh).sourceMesh ?? mesh);
+
 /*
- * The exploded view. A slider takes the wheel apart, from 0, where it is whole, to 1. What comes
- * apart is pieces, and each goes by moves, one after another or together.
+ * The exploded view. The wheel comes apart by an amount, from 0, where it is whole, to 1. What
+ * comes apart is pieces, and each goes by moves, one after another or together.
  */
 
-/** One way a piece goes as the wheel comes apart: this far, in the frame it was built in, over a stretch of the slider. */
+/** One way a piece goes as the wheel comes apart: this far, in the frame it was built in, over a stretch of that amount. */
 export type Move = { by: Vector3; during: [from: number, to: number] };
 /** Meshes that stay together as the wheel comes apart, and the ways they go. */
 export type Piece = { meshes: AbstractMesh[]; moves: Move[] };
 
 /**
- * The stretches of the slider, in the order a wheel is taken apart in. First the wheel leaves
+ * The stretches of that amount, in the order a wheel is taken apart in. First the wheel leaves
  * the car: the rim goes forward off the hub, and everything behind it backs out of the barrel
  * together. The caliper cannot lift inside the barrel, and its hose lies behind the upright's
  * ear, so only then do its bolts back out, and then it lifts off the disc. Then the groups behind
@@ -677,14 +687,16 @@ export function spotFace(
 	bore?: { depth: number; pitch?: number; through?: boolean }
 ) {
 	if (!bore) {
-		return revolve(
-			name,
-			scene,
-			[
-				[outer, PROUD],
-				[inner, PROUD]
-			],
-			{ segments: AROUND }
+		return lay(
+			revolve(
+				name,
+				scene,
+				[
+					[outer, PROUD],
+					[inner, PROUD]
+				],
+				{ segments: AROUND }
+			)
 		);
 	}
 	const { depth, pitch, through } = bore;
@@ -703,22 +715,24 @@ export function spotFace(
 	// What light reaches the foot of the hole comes in at its mouth, and one that goes through has two.
 	const deep = through ? depth / 2 : depth;
 	const shut = inner / Math.hypot(inner, deep);
-	return lattice(
-		name,
-		scene,
-		AROUND,
-		profile.length,
-		(row, column) => {
-			const angle = (row / AROUND) * TURN;
-			const [out, along] = profile[column];
-			const down = Math.min(Math.max(-along, 0), depth);
-			return {
-				position: [out * Math.cos(angle), out * Math.sin(angle), along],
-				uv: [row / AROUND, reached[column] / GRAIN],
-				openness: 1 + ((shut - 1) * Math.min(down, 2 * deep - down)) / deep
-			};
-		},
-		true
+	return lay(
+		lattice(
+			name,
+			scene,
+			AROUND,
+			profile.length,
+			(row, column) => {
+				const angle = (row / AROUND) * TURN;
+				const [out, along] = profile[column];
+				const down = Math.min(Math.max(-along, 0), depth);
+				return {
+					position: [out * Math.cos(angle), out * Math.sin(angle), along],
+					uv: [row / AROUND, reached[column] / GRAIN],
+					openness: 1 + ((shut - 1) * Math.min(down, 2 * deep - down)) / deep
+				};
+			},
+			true
+		)
 	);
 }
 
@@ -748,7 +762,7 @@ export function witness(name: string, scene: Scene, stroke: ProfilePoint[], widt
 		}
 		indices.push(first, first + 1, first + 3, first, first + 3, first + 2);
 	});
-	return meshFrom(name, scene, positions, normals, uvs, indices);
+	return lay(meshFrom(name, scene, positions, normals, uvs, indices));
 }
 
 /** A washer, with its upper edge turned off, and the edges of its `hole` broken. */
