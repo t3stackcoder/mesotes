@@ -30,6 +30,9 @@ const LEVELS: Level[] = [
 	{ tier: 'ultra', scale: 1 }
 ];
 
+/** The pixels of the canvas that the probe's guess at a tier is made for: about 1500 by 1000. */
+const ORDINARY = 1.5e6;
+
 const WINDOW = 1000;
 /**
  * Windows left unjudged after a change of level, while targets are rebuilt. However long the
@@ -51,6 +54,10 @@ const SETTLE = 2;
  * effects can cost more than twice the last's. Where it can't, a frame rate that holds says only
  * that the level fits, not by how much, so the tuner waits longer and then tries.
  *
+ * It starts from the probe's tier, and a level lower for each time the canvas has twice the pixels
+ * of an ordinary one, since a frame's cost grows with them. A start that is too low is drawn
+ * smoothly while the tuner climbs from it, and one that is too high is not.
+ *
  * `apply` is called with the starting level, and again at each change. Returns a function that
  * stops the tuner.
  */
@@ -64,7 +71,12 @@ export function autoTune(
 	if (timed) engine.captureGPUFrameTime(true);
 	const patience = timed ? 2 : 5;
 
-	let rung = LEVELS.findLastIndex((level) => level.tier === tier);
+	const canvas = engine.getRenderingCanvas();
+	const pixels = (canvas?.clientWidth ?? 0) * (canvas?.clientHeight ?? 0) * devicePixelRatio ** 2;
+	let rung = Math.max(
+		LEVELS.findLastIndex((level) => level.tier === tier) - Math.max(Math.round(Math.log2(pixels / ORDINARY)), 0),
+		0
+	);
 	let ceiling = LEVELS.length - 1;
 	// The current level hasn't yet held for a second.
 	let unproven = true;

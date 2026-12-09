@@ -254,6 +254,15 @@ export function lattice(
 		}
 	}
 
+	const last = closed ? rows : rows - 1;
+	/** The way the rows run past a grid point: from the row before it to the row after, and how far that is. */
+	const run = (row: number, column: number) => {
+		const before = place((row === 0 ? (closed ? rows - 1 : 0) : row - 1) * columns + column);
+		const after = place((row === last ? (closed ? 1 : last) : row + 1) * columns + column);
+		const along = [after[0] - before[0], after[1] - before[1], after[2] - before[2]];
+		return { along, length: Math.hypot(...along) };
+	};
+
 	const positions: number[] = [];
 	const normals: number[] = [];
 	const tangents: number[] = [];
@@ -270,14 +279,13 @@ export function lattice(
 			const around = groups[corner % (rows * columns)];
 			const length = Math.hypot(around[group + 3], around[group + 4], around[group + 5]);
 			const [row, column] = [Math.floor(corner / columns), corner % columns];
-			const last = closed ? rows : rows - 1;
-			const before = place((row === 0 ? (closed ? rows - 1 : 0) : row - 1) * columns + column);
-			const after = place((row === last ? (closed ? 1 : last) : row + 1) * columns + column);
-			const along = [after[0] - before[0], after[1] - before[1], after[2] - before[2]];
-			const run = Math.hypot(...along) || 1;
+			// Where the rows come together in one point, as at the middle of a cap, the point has
+			// no direction along them of its own, and takes that of the point beside it in its row.
+			let tangent = run(row, column);
+			if (tangent.length < 1e-9) tangent = run(row, column === 0 ? 1 : column - 1);
 			positions.push(...place(corner));
 			normals.push(around[group + 3] / length, around[group + 4] / length, around[group + 5] / length);
-			tangents.push(along[0] / run, along[1] / run, along[2] / run, 1);
+			tangents.push(...tangent.along.map((part) => part / (tangent.length || 1)), 1);
 			uvs.push(...points[corner].uv);
 			openness.push(points[corner].openness ?? 1);
 		}

@@ -15,6 +15,8 @@ export type Look = {
 	roughness: number;
 	/** A lacquer over the surface, by its own roughness: near 0 for a wet gloss. */
 	clearCoat?: number;
+	/** Relief in the lacquer's own surface, as sprayed paint has: its orange peel. */
+	peel?: BaseTexture;
 	normal?: BaseTexture;
 	/**
 	 * For metal scored in fine lines that run the way u grows, as a lathe or a brake pad leaves
@@ -38,11 +40,13 @@ export function material(scene: Scene, name: string, look: Look) {
 	if (look.clearCoat !== undefined) {
 		pbr.clearCoat.isEnabled = true;
 		pbr.clearCoat.roughness = look.clearCoat;
-		// A lacquer mirrors the room, softboxes and all. A lamp stands where a softbox is (see
-		// environment.ts), and its own highlight would be that softbox mirrored a second time, as
-		// a haze over the lacquer. So a lamp lights what is under the lacquer and no more.
-		pbr.specularIntensity = 0;
+		pbr.clearCoat.bumpTexture = look.peel ?? null;
 	}
+	// A lacquer mirrors the room, softboxes and all, and so does bare metal. A lamp stands where a
+	// softbox is (see environment.ts), and its own highlight would be that softbox mirrored a
+	// second time, as a white haze over the part. So a lamp lights what is under a lacquer and no
+	// more, and bare metal is lit by the room alone.
+	if (look.clearCoat !== undefined || look.metallic === 1) pbr.specularIntensity = 0;
 	if (look.brushed) {
 		pbr.anisotropy.isEnabled = true;
 		pbr.anisotropy.intensity = look.brushed;

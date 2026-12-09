@@ -68,6 +68,25 @@ export function grain(scene: Scene, size: number, depth: number) {
 }
 
 /**
+ * A tile of smooth random relief, as heights from 0 to 1, with `bumps` of them along each edge:
+ * the orange peel of sprayed paint. It wraps at its edges.
+ */
+export function mottle(size: number, bumps: number) {
+	const knots = Float32Array.from({ length: bumps * bumps }, Math.random);
+	const knot = (column: number, row: number) => knots[(column % bumps) + (row % bumps) * bumps];
+	const ease = (part: number) => part * part * (3 - 2 * part);
+	return Float32Array.from({ length: size * size }, (_, texel) => {
+		const [x, y] = [((texel % size) / size) * bumps, (Math.floor(texel / size) / size) * bumps];
+		const [column, row] = [Math.floor(x), Math.floor(y)];
+		const [across, down] = [ease(x - column), ease(y - row)];
+		return (
+			(knot(column, row) * (1 - across) + knot(column + 1, row) * across) * (1 - down) +
+			(knot(column, row + 1) * (1 - across) + knot(column + 1, row + 1) * across) * down
+		);
+	});
+}
+
+/**
  * One repeat of a 2x2 twill carbon weave, four tows by four, `size` texels along each edge: the
  * tows' colour, their relief, and the direction their fibres stretch a highlight in, which is what
  * makes the weave flash as it turns under a light.

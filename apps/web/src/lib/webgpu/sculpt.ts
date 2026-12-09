@@ -50,7 +50,9 @@ export const chamfer = (a: number, b: number, size: number) =>
  * through gets one vertex. A sharp edge or corner of the solid is kept sharp wherever it runs, but
  * a step or a groove narrower than a cube is lost.
  *
- * `uv` gives a point of the surface its texture coordinates.
+ * `tile` gives the part texture coordinates, for a finish that runs no one way, as paint doesn't.
+ * They are laid over it as over a box, `tile` metres to a repeat: each triangle takes them from the
+ * two axes it lies most nearly along.
  */
 export function sculpt(
 	name: string,
@@ -59,7 +61,7 @@ export function sculpt(
 	min: [x: number, y: number, z: number],
 	max: [x: number, y: number, z: number],
 	cell: number,
-	uv: (x: number, y: number, z: number) => [u: number, v: number] = () => [0, 0]
+	tile?: number
 ) {
 	// The distance is taken at every corner of every cube, but first at the middle of each block
 	// of cubes. A block whose middle is further from the surface than the block reaches can't hold
@@ -249,7 +251,7 @@ export function sculpt(
 
 				const cube = i + cubes[0] * (j + cubes[1] * k);
 				vertexOf[cube] = points.length / 3;
-				groups.push(agreed ? [sx, sy, sz, sx, sy, sz, -1] : []);
+				groups.push(agreed ? [sx, sy, sz, sx, sy, sz, -1, -1, -1] : []);
 				edged.push(agreed ? undefined : [...met]);
 				const at = [i, j, k];
 				// An edge of the solid may pass just outside a cube that both of its faces cross, and
@@ -279,8 +281,9 @@ export function sculpt(
 	// out from the mesh, so a part is shaded as finely as it was described however coarsely it is
 	// cut. At a vertex on an edge, each triangle lies on one of the faces that meet there, and
 	// takes the way the surface faces at the crossing that best agrees with the way the triangle
-	// itself faces. Those are gathered into groups that agree to within the crease angle, seven
-	// numbers a group: the first of them, the sum of them all, and the vertex the group becomes.
+	// itself faces. Those are gathered into groups that agree to within the crease angle, nine
+	// numbers a group: the first of them, the sum of them all, and the vertices the group becomes,
+	// one for each side of a box that a triangle may take its texture coordinates from.
 	const corners: number[] = [];
 	/** How far from the surface the middle of the line between two vertices is. */
 	const off = (a: number, b: number) =>
@@ -322,9 +325,9 @@ export function sculpt(
 					group < around.length &&
 					around[group] * fx + around[group + 1] * fy + around[group + 2] * fz < Math.cos(CREASE)
 				) {
-					group += 7;
+					group += 9;
 				}
-				if (group === around.length) around.push(fx, fy, fz, 0, 0, 0, -1);
+				if (group === around.length) around.push(fx, fy, fz, 0, 0, 0, -1, -1, -1);
 				around[group + 3] += fx;
 				around[group + 4] += fy;
 				around[group + 5] += fz;
@@ -337,18 +340,34 @@ export function sculpt(
 	const normals: number[] = [];
 	const uvs: number[] = [];
 	const indices: number[] = [];
-	for (let corner = 0; corner < corners.length; corner += 2) {
-		const [point, group] = [corners[corner], corners[corner + 1]];
-		const around = groups[point];
-		if (around[group + 6] < 0) {
-			around[group + 6] = positions.length / 3;
-			const [x, y, z] = [points[point * 3], points[point * 3 + 1], points[point * 3 + 2]];
-			const length = Math.hypot(around[group + 3], around[group + 4], around[group + 5]) || 1;
-			positions.push(x, y, z);
-			normals.push(around[group + 3] / length, around[group + 4] / length, around[group + 5] / length);
-			uvs.push(...uv(x, y, z));
+	for (let triangle = 0; triangle < corners.length; triangle += 6) {
+		// The side of a box that the triangle most nearly faces: 0, 1 or 2, for x, y or z. All three
+		// of its corners take their texture coordinates from that side, so none is smeared across it.
+		let side = 0;
+		if (tile) {
+			const faces = [0, 1, 2].map((axis) =>
+				Math.abs(
+					[0, 2, 4].reduce(
+						(sum, corner) => sum + groups[corners[triangle + corner]][corners[triangle + corner + 1] + 3 + axis],
+						0
+					)
+				)
+			);
+			side = faces.indexOf(Math.max(...faces));
 		}
-		indices.push(around[group + 6]);
+		for (let corner = triangle; corner < triangle + 6; corner += 2) {
+			const [point, group] = [corners[corner], corners[corner + 1]];
+			const around = groups[point];
+			if (around[group + 6 + side] < 0) {
+				around[group + 6 + side] = positions.length / 3;
+				const place = [points[point * 3], points[point * 3 + 1], points[point * 3 + 2]];
+				const length = Math.hypot(around[group + 3], around[group + 4], around[group + 5]) || 1;
+				positions.push(...place);
+				normals.push(around[group + 3] / length, around[group + 4] / length, around[group + 5] / length);
+				uvs.push(...(tile ? place.filter((_, axis) => axis !== side).map((metres) => metres / tile) : [0, 0]));
+			}
+			indices.push(around[group + 6 + side]);
+		}
 	}
 	return meshFrom(name, scene, positions, normals, uvs, indices);
 }

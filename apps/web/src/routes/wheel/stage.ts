@@ -77,7 +77,8 @@ export async function showWheel(
 		light.position = centre.add(toward.scale(LAMP_DISTANCE));
 		light.intensity = intensity;
 		// A softbox is broad and a lamp is a point. This spreads the lamp's highlight as wide as
-		// the softbox's, where lacquer and bare metal would otherwise glint.
+		// the softbox's, where rubber would otherwise glint. Lacquer and bare metal take no
+		// highlight from a lamp at all (see materials.ts).
 		light.radius = 0.4;
 		// Its shadows are kept from above the wheel to where the wheel's shadow ends on the floor.
 		light.shadowMinZ = LAMP_DISTANCE - 0.6;

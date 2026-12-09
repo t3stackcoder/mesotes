@@ -1,0 +1,228 @@
+import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { revolve } from '#lib/webgpu/geometry.ts';
+import { material } from '#lib/webgpu/materials.ts';
+import { chamfer, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
+import { dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import { INLET } from './caliper.ts';
+import { aim, boltHead, copies, nut, thread, tube, TURN, washer, type Build } from './parts.ts';
+import { HOUSING_BACK, RETAINER, SCREWS } from './upright.ts';
+
+/*
+ * The brake line is built where it lies, about the axle, as the upright is: a braided steel hose
+ * from a banjo bolted to the caliper to a union in a bracket on the upright. The car's own line
+ * would go on from the union, which is capped.
+ */
+
+/** The hose, and the sleeve crimped over each of its ends: how far each reaches from its middle. */
+const [HOSE, SLEEVE] = [0.0031, 0.0048];
+/** A sleeve's length, and the neck of the fitting that goes into it. */
+const [SLEEVE_LENGTH, NECK] = [0.017, 0.004];
+
+/** The banjo's eye: its radius and half its thickness. A copper washer seals each of its faces. */
+const [EYE, EYE_HALF, SEAL] = [0.008, 0.0045, 0.0012];
+/** The way the banjo's neck points, across the back of the caliper: up, and in toward the union. */
+const NECK_TURN = 2;
+/** Its sleeve begins this far from the middle of the eye. */
+const NECK_LENGTH = 0.013;
+
+/** The bracket's sheet is this thick. Its foot lies on the bearing's ring, under the first of the ring's screws. */
+export const FOOT = 0.002;
+const SCREW = [SCREWS * Math.cos(TURN / 12), SCREWS * Math.sin(TURN / 12)];
+/** The top of the foot. */
+const FOOT_TOP = HOUSING_BACK + RETAINER + FOOT;
+/**
+ * The union goes through a tab that stands on the foot, clear of the screw: where the tab is
+ * behind the axle, and where the union's axis crosses it, up from the axle and along it.
+ */
+const [TAB, UNION_UP, UNION_BACK] = [SCREW[0] + 0.007, SCREW[1] + 0.018, FOOT_TOP + 0.0095];
+
+/** How far a point is outside a rectangle with round corners, given from its middle. */
+const roundedBox = (x: number, y: number, halfWidth: number, halfHeight: number, corner: number) => {
+	const [over, up] = [Math.abs(x) - halfWidth + corner, Math.abs(y) - halfHeight + corner];
+	return fromAxis(Math.max(over, 0), Math.max(up, 0)) + Math.min(Math.max(over, up), 0) - corner;
+};
+
+/** The banjo, lying with its eye about the z axis and its neck along x. */
+const banjo: Solid = (x, y, z) => {
+	const eye = chamfer(fromAxis(x, y) - EYE, slab(z, EYE_HALF), 0.0008);
+	const neck = Math.max(fromAxis(y, z) - NECK, x - NECK_LENGTH - 0.002, -x);
+	return join(eye, neck, 0.0015);
+};
+
+/** The bracket, where it stands: a foot bent up into a tab, from one piece of sheet. */
+const bracket: Solid = (x, y, z) => {
+	const low = SCREW[1] - 0.008;
+	const top = UNION_UP + 0.011;
+	const foot = meet(
+		roundedBox(x - (TAB - 0.007), y - (low + top) / 2, 0.008, (top - low) / 2, 0.003),
+		slab(z - (FOOT_TOP - FOOT / 2), FOOT / 2),
+		0
+	);
+	const height = UNION_BACK + 0.011 - (FOOT_TOP - FOOT);
+	const tab = meet(
+		roundedBox(y - UNION_UP, z - (FOOT_TOP - FOOT + height / 2), 0.011, height / 2, 0.004),
+		slab(x - TAB, FOOT / 2),
+		0
+	);
+	// The sheet is bent on a radius.
+	return join(foot, tab, 0.002);
+};
+
+export function createLine({ scene, quality, finish }: Build) {
+	const neckWay = new Vector3(Math.cos(NECK_TURN), Math.sin(NECK_TURN), 0);
+	const eyeAt = new Vector3(INLET[0], INLET[1], INLET[2] + SEAL + EYE_HALF);
+	const union = new Vector3(TAB, UNION_UP, UNION_BACK);
+	// The small parts are cut finer than the castings, by as much at every level of detail.
+	const fine = quality.sculptCell / 5;
+
+	// A hollow bolt holds the banjo to the caliper, between two copper washers.
+	const eye = sculpt(
+		'banjo',
+		scene,
+		banjo,
+		[-EYE - 0.001, -EYE - 0.001, -EYE_HALF - 0.001],
+		[NECK_LENGTH + 0.003, EYE + 0.001, EYE_HALF + 0.001],
+		fine
+	);
+	eye.rotation.z = NECK_TURN;
+	eye.position = eyeAt;
+	eye.material = finish.plated;
+	const seal = washer('banjo seal', scene, EYE - 0.0001, SEAL);
+	seal.material = finish.copper;
+	const seals = copies(seal, [0, SEAL + 2 * EYE_HALF], (copy, along) =>
+		copy.position.set(INLET[0], INLET[1], INLET[2] + along)
+	);
+	const bolt = boltHead('banjo bolt', scene, { flat: 0.0064, height: 0.0062, flange: 0.0076 });
+	bolt.position.set(INLET[0], INLET[1], INLET[2] + 2 * (SEAL + EYE_HALF));
+	bolt.material = finish.titanium;
+
+	// A sleeve is crimped over each end of the hose, in two bands, onto the neck of its fitting.
+	const sleeve = revolve(
+		'hose sleeve',
+		scene,
+		[
+			[NECK, -0.003],
+			[NECK, 0],
+			[SLEEVE - 0.0006, 0],
+			[SLEEVE, 0.0006],
+			[SLEEVE, 0.004],
+			[SLEEVE - 0.0003, 0.0045],
+			[SLEEVE - 0.0003, 0.0065],
+			[SLEEVE, 0.007],
+			[SLEEVE, 0.0095],
+			[SLEEVE - 0.0003, 0.01],
+			[SLEEVE - 0.0003, 0.012],
+			[SLEEVE, 0.0125],
+			[SLEEVE, SLEEVE_LENGTH - 0.0006],
+			[SLEEVE - 0.0006, SLEEVE_LENGTH],
+			[HOSE, SLEEVE_LENGTH]
+		],
+		{ segments: 32 }
+	);
+	sleeve.material = finish.stainless;
+	// The union's parts are strung along its axis, which runs back along the car: toward the
+	// caliper, a shoulder against the tab, the hose's swivel nut and its sleeve.
+	const toward = Vector3.Right();
+	const along = (reach: number) => union.add(toward.scale(reach));
+	const [SHOULDER, SWIVEL] = [0.005, 0.009];
+	const swivelAt = FOOT / 2 + SHOULDER + 0.0012;
+	const sleeveAt = swivelAt + SWIVEL + 0.002;
+	const sleeves = copies(
+		sleeve,
+		[
+			{ at: eyeAt.add(neckWay.scale(NECK_LENGTH)), way: neckWay },
+			{ at: along(sleeveAt), way: toward }
+		],
+		(copy, { at, way }) => {
+			aim(copy, way);
+			copy.position = at;
+		}
+	);
+
+	// The hose leaves the banjo across the back of the caliper, passes under the caliper's upper
+	// bolt and comes in to the union along its axis, rising behind the upright as it goes.
+	const leave = (reach: number) => eyeAt.add(neckWay.scale(reach));
+	const path = Curve3.CreateCatmullRomSpline(
+		[
+			leave(NECK_LENGTH + SLEEVE_LENGTH - 0.004),
+			leave(NECK_LENGTH + SLEEVE_LENGTH + 0.006),
+			new Vector3(0.131, 0.029, 0.112),
+			new Vector3(0.112, 0.0405, 0.1195),
+			new Vector3(0.097, 0.0437, 0.1222),
+			along(sleeveAt + SLEEVE_LENGTH + 0.001),
+			along(sleeveAt + SLEEVE_LENGTH - 0.004)
+		],
+		8
+	).getPoints();
+	const hose = tube('brake hose', scene, path, HOSE);
+	// The braid: bands of fine wire wound opposite ways around the hose, each passing over the
+	// other and under it in turn. A band is flat across its wires and falls away at its edges,
+	// where it is in the shadow of the band over it.
+	const BRAID = 128;
+	const WIRES = 7;
+	const heights = new Float32Array(BRAID * BRAID);
+	const tones = new Uint8Array(BRAID * BRAID * 4).fill(255);
+	for (let texel = 0; texel < BRAID * BRAID; texel++) {
+		const [u, v] = [((texel % BRAID) + 0.5) / BRAID, (Math.floor(texel / BRAID) + 0.5) / BRAID];
+		const [one, other] = [u + v, u - v + 1];
+		const [across, lengthwise] = (Math.floor(one) + Math.floor(other)) % 2 ? [other % 1, one % 1] : [one % 1, other % 1];
+		const crown = Math.sin(Math.PI * across) ** 0.4 * (0.7 + 0.3 * Math.sin(Math.PI * lengthwise));
+		heights[texel] = crown + 0.12 * Math.abs(Math.sin(Math.PI * WIRES * across));
+		tones.fill(255 * (0.25 + 0.75 * crown * crown) ** (1 / 2.2), texel * 4, texel * 4 + 3);
+	}
+	const braid = dataTexture(scene, normalsFromHeights(heights, BRAID, BRAID, 10), BRAID, BRAID);
+	const shade = dataTexture(scene, tones, BRAID, BRAID, true);
+	// Six crossings around the hose, and as many along it as keep them square.
+	const length = path.reduce(
+		(sum, point, index) => sum + Vector3.Distance(point, path[index && index - 1]),
+		0
+	);
+	for (const texture of [braid, shade]) {
+		[texture.uScale, texture.vScale] = [6, Math.round((6 * length) / (TURN * HOSE))];
+	}
+	hose.material = material(scene, 'braided steel', {
+		colour: [0.56, 0.57, 0.58],
+		picture: shade,
+		metallic: 1,
+		roughness: 0.36,
+		normal: braid
+	});
+
+	// The bracket, and the union through its tab: a threaded body with a shoulder, a nut behind
+	// the tab to lock it there, and a cap on the end the car's line would be screwed to.
+	const stand = sculpt(
+		'line bracket',
+		scene,
+		bracket,
+		[TAB - 0.016, SCREW[1] - 0.009, FOOT_TOP - FOOT - 0.001],
+		[TAB + 0.002, UNION_UP + 0.012, UNION_BACK + 0.012],
+		fine
+	);
+	stand.material = finish.plated;
+	const [JAM, BARE] = [0.0045, 0.003];
+	const body = revolve(
+		'union',
+		scene,
+		thread(0.005, -FOOT / 2 - JAM - BARE - 0.002, swivelAt + 0.002, 0.001),
+		{ segments: 32 }
+	);
+	const shoulder = nut('union shoulder', scene, 0.0065, SHOULDER, 0.005);
+	const swivel = nut('hose nut', scene, 0.006, SWIVEL, NECK + 0.0001);
+	const jam = nut('union nut', scene, 0.0065, JAM, 0.005);
+	const cap = boltHead('union cap', scene, { flat: 0.006, height: 0.0095 });
+	const strung: [part: typeof body, reach: number, way: Vector3, finish: typeof finish.plated][] = [
+		[body, 0, toward, finish.stainless],
+		[shoulder, FOOT / 2, toward, finish.plated],
+		[swivel, swivelAt, toward, finish.stainless],
+		[jam, -FOOT / 2, toward.negate(), finish.plated],
+		[cap, -FOOT / 2 - JAM - BARE, toward.negate(), finish.anodised]
+	];
+	for (const [part, reach, way, plating] of strung) {
+		aim(part, way);
+		part.position = along(reach);
+		part.material = plating;
+	}
+
+	return [eye, ...seals, bolt, ...sleeves, hose, stand, body, shoulder, swivel, jam, cap];
+}

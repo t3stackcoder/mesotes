@@ -39,15 +39,17 @@ export function createEffects(
 	const samples = quality.multisampling ? 4 : 1;
 
 	const shadows = lamps.map((lamp, index) => {
-		const shadow = new ShadowGenerator(quality.shadowMapSize, lamp);
+		// A shadow that hardens where its caster touches the ground costs several times a plain
+		// soft one, in every pixel the lamp reaches. The key's shadow is the one that is seen to
+		// touch the ground. It reads its map many times a pixel, far apart, and on a map larger
+		// than 2048 those reads cost four times as much and show nothing more.
+		const hardening = quality.contactHardening && index === 0;
+		const shadow = new ShadowGenerator(hardening ? Math.min(quality.shadowMapSize, 2048) : quality.shadowMapSize, lamp);
 		for (const caster of casters) shadow.addShadowCaster(caster, false);
 		// The casters are set back along the lamp's ray only. Set back along their normals, the
 		// two sides of every hard edge would part and let light through.
 		shadow.bias = 0.0015;
-		// A shadow that hardens where its caster touches the ground costs several times a plain
-		// soft one, in every pixel the lamp reaches. The key's shadow is the one that is seen to
-		// touch the ground.
-		if (quality.contactHardening && index === 0) {
+		if (hardening) {
 			shadow.useContactHardeningShadow = true;
 			shadow.contactHardeningLightSizeUVRatio = 0.08;
 		} else {
@@ -70,8 +72,12 @@ export function createEffects(
 		);
 		occlusion.samples = quality.occlusionSamples;
 		occlusion.textureSamples = samples;
-		occlusion.radius = 0.06;
-		occlusion.totalStrength = 1.2;
+		// Set to the size of a bolt head, so that a part darkens the seat it stands on and reads as a
+		// part of its own. `epsilon` is how far behind its neighbour a point must lie to be shaded, and
+		// the 2 cm it starts at would pass over every seat on the wheel.
+		occlusion.radius = 0.02;
+		occlusion.epsilon = 0.001;
+		occlusion.totalStrength = 3.5;
 		occlusion.maxZ = 20;
 		occlusion.minZAspect = 0.5;
 		occlusion.expensiveBlur = true;
