@@ -159,23 +159,20 @@
 						A light goes round the tyre. What turns is a box about the drawing, and not the
 						drawing: on a display that is scaled, the browser turns an svg element only when the
 						page is free to, and the light then stands still while the wheel is built.
+
+						It still stands for a moment now and then, a sixth of a second or so at most, while
+						the browser's GPU process does a long piece of work for the wheel and draws nothing,
+						and then jumps to where it should be. So it has no edge to be seen jumping: it is
+						brightest at one point of the tyre, and fades all the way round to nothing at the
+						point opposite.
 					-->
 					<div class="glint absolute inset-0">
-						<svg
-							viewBox="0 0 120 120"
-							fill="none"
-							stroke="currentColor"
-							aria-hidden="true"
-							class="size-full"
-						>
-							<circle
-								cx="60"
-								cy="60"
-								r="54"
-								stroke-width="7"
-								stroke-linecap="round"
-								stroke-dasharray="52 288"
-							/>
+						<svg viewBox="0 0 120 120" fill="none" aria-hidden="true" class="size-full">
+							<linearGradient id="glint-fade" x2="0" y2="1">
+								<stop stop-color="currentColor" />
+								<stop offset="1" stop-color="currentColor" stop-opacity="0" />
+							</linearGradient>
+							<circle cx="60" cy="60" r="54" stroke="url(#glint-fade)" stroke-width="7" />
 						</svg>
 					</div>
 				</div>
@@ -237,9 +234,13 @@
 		transition: transform 0.6s cubic-bezier(0.2, 0.6, 0.3, 1);
 	}
 
+	/*
+		The light turns slowly, so that where it jumps to after standing still (see the comment
+		above it) is close by: a twentieth of a turn off at most, on a light a whole turn long.
+	*/
 	@media (prefers-reduced-motion: no-preference) {
 		.glint {
-			animation: round 1.4s linear infinite;
+			animation: round 3.5s linear infinite;
 		}
 	}
 
