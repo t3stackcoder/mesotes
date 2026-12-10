@@ -78,19 +78,29 @@ export async function createWheel(scene: Scene, quality: Quality) {
 		return { at, front, back };
 	});
 
+	// How far each piece has gone from where it rests, and how far the one being placed is to go.
+	const gone = pieces.map(() => Vector3.Zero());
+	const going = Vector3.Zero();
 	const explode = (amount: number) => {
 		let [front, back] = [Infinity, -Infinity];
 		pieces.forEach(({ meshes, moves }, index) => {
-			const gone = Vector3.Zero();
+			going.setAll(0);
 			for (const { by, during } of moves) {
 				// Each move eases in and out of its stretch.
 				const part = Math.min(Math.max((amount - during[0]) / (during[1] - during[0]), 0), 1);
-				by.scaleAndAddToRef(part * part * (3 - 2 * part), gone);
+				by.scaleAndAddToRef(part * part * (3 - 2 * part), going);
 			}
-			meshes.forEach((mesh, each) => rest[index].at[each].addToRef(gone, mesh.position));
+			// A piece that is where it was last put is left alone. One that is put there again is
+			// taken to have moved, and all that follows from its place is worked out and sent to
+			// the GPU again.
+			if (!going.equals(gone[index])) {
+				gone[index].copyFrom(going);
+				meshes.forEach((mesh, each) => rest[index].at[each].addToRef(going, mesh.position));
+			}
 			// Every frame the pieces are built in is turned about the axle and no other way, so a
 			// piece goes as far along the axle as its moves do.
-			[front, back] = [Math.min(front, rest[index].front + gone.z), Math.max(back, rest[index].back + gone.z)];
+			front = Math.min(front, rest[index].front + going.z);
+			back = Math.max(back, rest[index].back + going.z);
 		});
 		return { front, back };
 	};

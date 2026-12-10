@@ -5,7 +5,7 @@
 	under the wheel says which level that is, and what the tuner measured in the last second.
 
 	The wheel is built in the browser, which takes a few seconds, so a curtain hangs over the stage
-	until the first picture of it is drawn, and says what is being done meanwhile.
+	until the wheel is drawn at the level this machine holds, and says what is being done meanwhile.
 
 	Buttons in the corner of the scene play the wheel apart, down to its bolts, and back together.
 -->
@@ -227,11 +227,14 @@
 		background: rgb(226 226 232 / 0.18);
 	}
 
-	/* Each step's stretch is drawn out over about as long as the step takes. */
+	/*
+		Each stretch is drawn out over about half a second: long enough to be seen to move, and
+		short enough that the bar is full by the time the curtain lifts.
+	*/
 	.progress {
 		background: currentColor;
 		transform-origin: left;
-		transition: transform 2s cubic-bezier(0.2, 0.6, 0.3, 1);
+		transition: transform 0.6s cubic-bezier(0.2, 0.6, 0.3, 1);
 	}
 
 	@media (prefers-reduced-motion: no-preference) {

@@ -14,20 +14,32 @@ import { SSAO2RenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipe
 import type { Scene } from '@babylonjs/core/scene.js';
 import type { Quality } from './quality.ts';
 
+/** How far a shadow's casters are set back from their lamp, in metres, so that none shades itself. */
+const SET_BACK = 0.0027;
+/**
+ * How soft the edge of a shadow that hardens is: how wide, in metres, for each metre between what
+ * casts the shadow and what it falls on.
+ */
+const SOFTENING = 0.043;
+
 /**
  * Builds everything between the scene's geometry and the screen, at one level of quality: the
  * lamps' shadows, ambient occlusion, bloom, tone mapping and edge smoothing.
  * Distances are in metres, for a subject about a metre across: `parts` is every mesh of it, and
  * `casters` are those of them with a shadow to cast. It stands still under its lamps, the first
  * of which is the key, so their shadows are drawn once and kept. When it has moved,
- * `redrawShadows` draws them once more.
+ * `redrawShadows` draws them once more. What a lamp's shadows reach is the scene's to say: it
+ * fits each lamp's frustum before it calls this, since a lamp left to fit its own round the
+ * casters does so again in every frame. A frustum the scene fits again is taken up when the
+ * shadows are next redrawn, and they are as soft in it as they were.
  *
  * The scene is drawn in linear light into half-float targets and stays that way until the last
  * step maps it to the display, so a highlight many times brighter than white survives to bloom.
  *
  * New effects mean new shaders for every part, and while those compile the parts are missing
  * from the frame. Such frames are drawn off stage: the last whole frame stays on the screen until
- * the next one is whole.
+ * the next one is whole. `compiled` is told, as they are drawn, how much of that wait is over,
+ * from 0 to 1.
  *
  * `remove` takes it all down again, which is how a change of level is made.
  */
@@ -37,7 +49,8 @@ export function createEffects(
 	lamps: DirectionalLight[],
 	parts: AbstractMesh[],
 	casters: AbstractMesh[],
-	quality: Quality
+	quality: Quality,
+	compiled?: (done: number) => void
 ) {
 	const samples = quality.multisampling ? 4 : 1;
 
@@ -49,17 +62,25 @@ export function createEffects(
 		const hardening = quality.contactHardening && index === 0;
 		const shadow = new ShadowGenerator(hardening ? Math.min(quality.shadowMapSize, 2048) : quality.shadowMapSize, lamp);
 		for (const caster of casters) shadow.addShadowCaster(caster, false);
-		// The casters are set back along the lamp's ray only. Set back along their normals, the
-		// two sides of every hard edge would part and let light through.
-		shadow.bias = 0.0015;
-		if (hardening) {
-			shadow.useContactHardeningShadow = true;
-			shadow.contactHardeningLightSizeUVRatio = 0.08;
-		} else {
-			shadow.usePercentageCloserFiltering = true;
-		}
+		if (hardening) shadow.useContactHardeningShadow = true;
+		else shadow.usePercentageCloserFiltering = true;
 		return shadow;
 	});
+	// A lamp's map keeps depths and widths as shares of the lamp's frustum, which the scene may fit
+	// again. So what is meant in metres is worked out from the frustum as it is: how far the casters
+	// are set back, and how soft the edge of a shadow that hardens is.
+	const measure = () =>
+		shadows.forEach((shadow, index) => {
+			const lamp = lamps[index];
+			const deep = lamp.shadowMaxZ - lamp.shadowMinZ;
+			// A lamp draws a tenth more than its frustum on every side, or whatever its scale says.
+			const wide = (lamp.orthoRight - lamp.orthoLeft) * (1 + 2 * lamp.shadowOrthoScale);
+			// The casters are set back along the lamp's ray only. Set back along their normals, the
+			// two sides of every hard edge would part and let light through.
+			shadow.bias = SET_BACK / deep;
+			shadow.contactHardeningLightSizeUVRatio = (SOFTENING * deep) / wide;
+		});
+	measure();
 
 	// The pipelines run in the order they are made, and each reads what the one before drew.
 	const pipelines: { dispose(): void }[] = [];
@@ -118,49 +139,58 @@ export function createEffects(
 	// pipelines are compiling than would take half the machine's threads.
 	const room = Math.ceil(navigator.hardwareConcurrency / 2);
 	const entering = parts.filter((part) => part.isEnabled(false));
+	const all = entering.length;
 	for (const part of entering) part.setEnabled(false);
 	const enter = (count: number) => {
 		for (const part of entering.splice(0, count)) part.setEnabled(true);
 	};
+	// A post-process's pipeline is compiled when it is first drawn too, and Babylon has the page
+	// wait for it, as it has for every draw but a mesh's. The pipelines of a dozen post-processes,
+	// asked for in one frame, stop the browser's own drawing for half a second. A draw waits its
+	// turn where the engine is told whose it is, which Babylon tells it of a mesh and of nothing
+	// else. So off stage, where a frame's picture is not seen, the engine is told that what is
+	// drawn after the meshes is one thing's, and those draws are left out until all their pipelines
+	// are compiled, as a part's are.
+	const engine = scene.getEngine();
+	const chain = { _pipelinePendingFrameId: -1, _pipelineDrawnFrameId: -1 };
+	const chainBegins = scene.onAfterDrawPhaseObservable.add(() => (engine._pipelineWaitOwner = chain));
+	const chainEnds = scene.onAfterCameraRenderObservable.add(() => (engine._pipelineWaitOwner = null));
+	const backOnStage = () => {
+		scene.onAfterRenderObservable.remove(staging);
+		scene.onAfterDrawPhaseObservable.remove(chainBegins);
+		scene.onAfterCameraRenderObservable.remove(chainEnds);
+		camera.outputRenderTarget = null;
+	};
 	let whole = 0;
 	const staging = scene.onAfterRenderObservable.add(() => {
-		enter(room - WebGPUCacheRenderPipeline.NumPendingPipelines);
-		const compiling =
-			entering.length > 0 || !camera.isReady(true) || WebGPUCacheRenderPipeline.NumPendingPipelines > 0;
+		const pending = WebGPUCacheRenderPipeline.NumPendingPipelines;
+		enter(room - pending);
+		// A part counts once it is in the frame and nothing it could be waiting for is compiling.
+		compiled?.(Math.max(all - entering.length - pending, 0) / Math.max(all, 1));
+		const compiling = entering.length > 0 || !camera.isReady(true) || pending > 0;
 		whole = compiling ? 0 : whole + 1;
 		if (whole < 3) return;
-		camera.outputRenderTarget = null;
-		scene.onAfterRenderObservable.remove(staging);
+		backOnStage();
 		// Nothing a lamp shines on moves, so its shadows are drawn once more, now that every
-		// part is whole, and kept. So is the frustum the lamp has fitted round its casters, which
-		// it would otherwise fit again in every frame, and again for each map drawn in it.
-		shadows.forEach((shadow, index) => {
+		// part is whole, and kept.
+		for (const shadow of shadows) {
 			const map = shadow.getShadowMap();
 			if (map) map.refreshRate = RenderTargetTexture.REFRESHRATE_RENDER_ONCE;
-			lamps[index].autoUpdateExtends = false;
-		});
+		}
 	});
 
 	return {
 		remove() {
-			scene.onAfterRenderObservable.remove(staging);
+			backOnStage();
 			enter(entering.length);
-			camera.outputRenderTarget = null;
 			offstage.dispose();
 			for (const pipeline of pipelines) pipeline.dispose();
 			for (const shadow of shadows) shadow.dispose();
-			for (const lamp of lamps) lamp.autoUpdateExtends = true;
 			scene.resetDrawCache();
 		},
 		redrawShadows() {
-			shadows.forEach((shadow, index) => {
-				const map = shadow.getShadowMap();
-				if (!map) return;
-				// The lamp fits its frustum round the casters where they now are, for this drawing of them.
-				lamps[index].autoUpdateExtends = true;
-				map.onAfterRenderObservable.addOnce(() => (lamps[index].autoUpdateExtends = false));
-				map.resetRefreshCounter();
-			});
+			measure();
+			for (const shadow of shadows) shadow.getShadowMap()?.resetRefreshCounter();
 		}
 	};
 }

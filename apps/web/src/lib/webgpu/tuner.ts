@@ -33,13 +33,14 @@ const LEVELS: Level[] = [
 /** The pixels of the canvas that the probe's guess at a tier is made for: about 1500 by 1000. */
 const ORDINARY = 1.5e6;
 
-const WINDOW = 1000;
+/** How long the tuner judges at a time, in milliseconds: while it finds its first level, and after. */
+const [FIRST_WINDOW, WINDOW] = [320, 1000];
 /**
- * Windows left unjudged after a change of level, while targets are rebuilt. However long the
- * shaders then take to compile, the frames drawn off stage meanwhile (see effects.ts) aren't
- * judged either.
+ * Windows left unjudged once a level's shaders are compiled, while targets are rebuilt and the
+ * GPU's times for the frames before come in: while the first level is found, and after. The frames
+ * drawn off stage while the shaders compile (see effects.ts) aren't judged either.
  */
-const SETTLE = 2;
+const [FIRST_SETTLE, SETTLE] = [1, 2];
 
 /**
  * Holds the scene at the highest level the machine draws within the time a frame has
@@ -55,15 +56,20 @@ const SETTLE = 2;
  * that the level fits, not by how much, so the tuner waits longer and then tries.
  *
  * It starts from the probe's tier, and a level lower for each time the canvas has twice the pixels
- * of an ordinary one, since a frame's cost grows with them. A start that is too low is drawn
- * smoothly while the tuner climbs from it, and one that is too high is not.
+ * of an ordinary one, since a frame's cost grows with them. That is a guess, and a change of level
+ * stops the picture: for a moment where only the resolution changes, and for as long as shaders
+ * take to compile where the tier does. So the tuner first finds the level the machine holds, a
+ * third of a second and a step at a time, and `settled` resolves when it has. A scene that shows
+ * its first picture then, and not before, is not seen to change level unless what the machine can
+ * hold changes. Where the GPU can't be timed, the steps up are tries, and the tuner makes them
+ * here. After that it tries only its way back to a level it has held.
  *
  * `apply` is called with the starting level, and again at each change.
  *
- * Returns `stop`, which stops the tuner, and `excuse`. A scene that moves a part of itself for a
- * while draws frames that cost more than its others, and a change of level then would hold the
- * part still for longer than a lower level would mend. It calls `excuse` in each such frame, and
- * the second that frame falls in is not judged.
+ * Returns `settled`, `stop`, which stops the tuner, and `excuse`. A scene that moves a part of
+ * itself for a while draws frames that cost more than its others, and a change of level then
+ * would hold the part still for longer than a lower level would mend. It calls `excuse` in each
+ * such frame, and the second that frame falls in is not judged.
  */
 export function autoTune(
 	engine: WebGPUEngine,
@@ -73,7 +79,6 @@ export function autoTune(
 ) {
 	const timed = engine.enabledExtensions.includes('timestamp-query');
 	if (timed) engine.captureGPUFrameTime(true);
-	const patience = timed ? 2 : 5;
 
 	const canvas = engine.getRenderingCanvas();
 	const pixels = (canvas?.clientWidth ?? 0) * (canvas?.clientHeight ?? 0) * devicePixelRatio ** 2;
@@ -82,18 +87,25 @@ export function autoTune(
 		0
 	);
 	let ceiling = LEVELS.length - 1;
-	// The current level hasn't yet held for a second.
+	// The current level hasn't yet held for a window.
 	let unproven = true;
-	let settling = SETTLE;
+	// The tuner is still finding the level the machine holds.
+	let finding = true;
+	let found = () => {};
+	const settled = new Promise<void>((resolve) => (found = resolve));
+	let settling = FIRST_SETTLE;
 	let over = 0;
 	let under = 0;
 	let frames = 0;
 	let since = performance.now();
+	// The GPU's time for all the frames it has timed, in nanoseconds, and how many those are.
+	const timings = engine.getGPUFrameTimeCounter();
+	let [timeBefore, timedBefore] = [0, 0];
 
 	const step = (by: number) => {
 		rung += by;
 		unproven = true;
-		settling = SETTLE;
+		settling = finding ? FIRST_SETTLE : SETTLE;
 		over = under = 0;
 		apply(LEVELS[rung]);
 	};
@@ -108,18 +120,22 @@ export function autoTune(
 	const observer = engine.onEndFrameObservable.add(() => {
 		frames++;
 		const now = performance.now();
-		if (now - since < WINDOW) return;
+		if (now - since < (finding ? FIRST_WINDOW : WINDOW)) return;
 		const interval = (now - since) / frames;
 		restart();
 
-		// Nanoseconds, averaged over the last second.
-		const gpu = timed ? engine.getGPUFrameTimeCounter().lastSecAverage / 1e6 : undefined;
+		// Averaged over the frames the GPU timed in this window, if it timed any.
+		const [time, count] = [timings.total, timings.count];
+		const gpu = count > timedBefore ? (time - timeBefore) / (count - timedBefore) / 1e6 : undefined;
+		[timeBefore, timedBefore] = [time, count];
 		report?.({ level: LEVELS[rung], interval, gpu });
 
-		const compiling =
-			!engine.areAllEffectsReady() || WebGPUCacheRenderPipeline.NumPendingPipelines > 0;
-		if (settling > 0 || compiling) {
-			settling = Math.max(settling - 1, 0);
+		if (!engine.areAllEffectsReady() || WebGPUCacheRenderPipeline.NumPendingPipelines > 0) {
+			settling = finding ? FIRST_SETTLE : SETTLE;
+			return;
+		}
+		if (settling > 0) {
+			settling--;
 			return;
 		}
 
@@ -130,20 +146,28 @@ export function autoTune(
 			over = 0;
 			unproven = false;
 			const spare = LEVELS[rung + 1]?.tier === LEVELS[rung].tier ? 1 / 2 : 1 / 3;
-			under = gpu === undefined || gpu < frameBudget * spare ? under + 1 : 0;
+			// A GPU that can be timed has room if its time says so, and one that can't is tried.
+			under = (timed ? gpu !== undefined && gpu < frameBudget * spare : true) ? under + 1 : 0;
 		}
 
+		// One slow window may be a hitch, so it takes two to step down. A step up is made at once
+		// while the first level is found, when a wrong one costs nothing that is seen.
+		const patience = finding ? 1 : timed ? 2 : 5;
 		if (over >= 2 && rung > 0) {
 			if (unproven) ceiling = rung - 1;
 			step(-1);
 		} else if (under >= patience && rung < ceiling) {
 			step(1);
+		} else if (finding && (over === 0 || rung === 0)) {
+			finding = false;
+			found();
 		}
 	});
 
 	apply(LEVELS[rung]);
 
 	return {
+		settled,
 		excuse() {
 			// The window now being measured is left unjudged, as one after a change of level is.
 			settling = Math.max(settling, 1);
