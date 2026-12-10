@@ -1,3 +1,6 @@
+import { Bone } from '@babylonjs/core/Bones/bone.js';
+import { Skeleton } from '@babylonjs/core/Bones/skeleton.js';
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js';
 import type { Camera } from '@babylonjs/core/Cameras/camera.js';
 import { Constants } from '@babylonjs/core/Engines/constants.js';
 // Ambient occlusion reads the scene's depth and normals, which are drawn into several targets at once.
@@ -7,8 +10,10 @@ import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.j
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator.js';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js';
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration.js';
+import { Material } from '@babylonjs/core/Materials/material.js';
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js';
 import { SSAO2RenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline.js';
 import type { Scene } from '@babylonjs/core/scene.js';
@@ -23,15 +28,71 @@ const SET_BACK = 0.0027;
 const SOFTENING = 0.043;
 
 /**
+ * Makes one mesh of every part that casts a shadow, so that a lamp's shadows are one draw however
+ * many parts there are. A lamp that draws the parts themselves draws each in turn, and a subject
+ * of two hundred parts then costs a frame in which a part moves more than the frame has.
+ *
+ * The mesh holds each caster's shape as the caster holds it, and with every corner the number of
+ * the caster it came from. It keeps where each caster stands in the scene, and the GPU puts each
+ * corner where its caster stands. `follow` takes the casters' places again, after any has moved.
+ *
+ * No camera draws the mesh, and only its back faces are left out of a shadow, as a part's are
+ * for as long as no caster is mirrored or shows both its sides.
+ */
+export function mergeCasters(scene: Scene, casters: AbstractMesh[]) {
+	let [corners, points] = [0, 0];
+	for (const caster of casters) {
+		corners += caster.getTotalVertices();
+		points += caster.getTotalIndices();
+	}
+	const positions = new Float32Array(corners * 3);
+	const numbers = new Float32Array(corners);
+	const indices = new Uint32Array(points);
+	[corners, points] = [0, 0];
+	for (const [number, caster] of casters.entries()) {
+		positions.set(caster.getVerticesData(VertexBuffer.PositionKind) ?? [], corners * 3);
+		numbers.fill(number, corners, corners + caster.getTotalVertices());
+		for (const index of caster.getIndices() ?? []) indices[points++] = corners + index;
+		corners += caster.getTotalVertices();
+	}
+
+	const mesh = new Mesh('casters', scene);
+	mesh.setVerticesData(VertexBuffer.PositionKind, positions);
+	// A corner follows one caster, and all the way: Babylon has it follow up to four, by a weight each.
+	mesh.setVerticesData(VertexBuffer.MatricesIndicesKind, numbers, false, 1);
+	mesh.setVerticesData(VertexBuffer.MatricesWeightsKind, new Float32Array(corners).fill(1), false, 1);
+	mesh.numBoneInfluencers = 1;
+	mesh.setIndices(indices, corners);
+	const skeleton = new Skeleton('casters', 'casters', scene);
+	const places = casters.map((caster) => new Bone(caster.name, skeleton));
+	mesh.skeleton = skeleton;
+	// A lamp asks a mesh's material which of its faces to leave out, and nothing else. This one has
+	// no shader of its own, so there is none to compile.
+	mesh.material = new Material('casters', scene);
+	// A camera draws the layers it shares with a mesh. A lamp draws what it is given.
+	mesh.layerMask = 0;
+
+	return {
+		mesh,
+		follow() {
+			for (const [number, caster] of casters.entries()) {
+				places[number].getLocalMatrix().copyFrom(caster.computeWorldMatrix(true));
+				places[number].markAsDirty();
+			}
+		}
+	};
+}
+
+/**
  * Builds everything between the scene's geometry and the screen, at one level of quality: the
  * lamps' shadows, ambient occlusion, bloom, tone mapping and edge smoothing.
  * Distances are in metres, for a subject about a metre across: `parts` is every mesh of it, and
- * `casters` are those of them with a shadow to cast. It stands still under its lamps, the first
- * of which is the key, so their shadows are drawn once and kept. When it has moved,
- * `redrawShadows` draws them once more. What a lamp's shadows reach is the scene's to say: it
- * fits each lamp's frustum before it calls this, since a lamp left to fit its own round the
- * casters does so again in every frame. A frustum the scene fits again is taken up when the
- * shadows are next redrawn, and they are as soft in it as they were.
+ * `casters` is those of them with a shadow to cast, as one mesh (see `mergeCasters`). It stands
+ * still under its lamps, the first of which is the key, so their shadows are drawn once and kept.
+ * When it has moved, `redrawShadows` draws them once more. What a lamp's shadows reach is the
+ * scene's to say: it fits each lamp's frustum before it calls this, since a lamp left to fit its
+ * own round the casters does so again in every frame. A frustum the scene fits again is taken up
+ * when the shadows are next redrawn, and they are as soft in it as they were.
  *
  * The scene is drawn in linear light into half-float targets and stays that way until the last
  * step maps it to the display, so a highlight many times brighter than white survives to bloom.
@@ -48,20 +109,29 @@ export function createEffects(
 	camera: Camera,
 	lamps: DirectionalLight[],
 	parts: AbstractMesh[],
-	casters: AbstractMesh[],
+	casters: ReturnType<typeof mergeCasters>,
 	quality: Quality,
 	compiled?: (done: number) => void
 ) {
 	const samples = quality.multisampling ? 4 : 1;
 
+	casters.follow();
 	const shadows = lamps.map((lamp, index) => {
 		// A shadow that hardens where its caster touches the ground costs several times a plain
 		// soft one, in every pixel the lamp reaches. The key's shadow is the one that is seen to
 		// touch the ground. It reads its map many times a pixel, far apart, and on a map larger
 		// than 2048 those reads cost four times as much and show nothing more.
 		const hardening = quality.contactHardening && index === 0;
-		const shadow = new ShadowGenerator(hardening ? Math.min(quality.shadowMapSize, 2048) : quality.shadowMapSize, lamp);
-		for (const caster of casters) shadow.addShadowCaster(caster, false);
+		// Both kinds of shadow read the depths a lamp's map keeps, and nothing of its colours. A map
+		// has them all the same, in one channel or in four, and one is a quarter of the memory.
+		const shadow = new ShadowGenerator(
+			hardening ? Math.min(quality.shadowMapSize, 2048) : quality.shadowMapSize,
+			lamp,
+			undefined,
+			undefined,
+			true
+		);
+		shadow.addShadowCaster(casters.mesh, false);
 		if (hardening) shadow.useContactHardeningShadow = true;
 		else shadow.usePercentageCloserFiltering = true;
 		return shadow;
@@ -189,6 +259,7 @@ export function createEffects(
 			scene.resetDrawCache();
 		},
 		redrawShadows() {
+			casters.follow();
 			measure();
 			for (const shadow of shadows) shadow.getShadowMap()?.resetRefreshCounter();
 		}

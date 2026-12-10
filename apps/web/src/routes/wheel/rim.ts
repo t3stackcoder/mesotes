@@ -622,6 +622,8 @@ export function createRim(build: Build) {
 	);
 	pressed.uScale = weighed.uScale;
 	const marked5g = finish.plated.clone('balance weight mark');
+	// A copy is a material in all but what is done to its shader's text (see materials.ts).
+	marked5g.customShaderNameResolve = finish.plated.customShaderNameResolve;
 	marked5g.bumpTexture = pressed;
 	weighed.mesh.material = marked5g;
 	const weightPitch = (WEIGHT_LENGTH + WEIGHT_GAP) / BORE;

@@ -6,7 +6,7 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import gsap from 'gsap';
-import { createEffects } from '#lib/webgpu/effects.ts';
+import { createEffects, mergeCasters } from '#lib/webgpu/effects.ts';
 import { createEngine, setRenderScale } from '#lib/webgpu/engine.ts';
 import { BACK_LIGHT, createStudioEnvironment, KEY_LIGHT } from '#lib/webgpu/environment.ts';
 import type { Hardware } from '#lib/webgpu/hardware.ts';
@@ -153,6 +153,9 @@ export async function showWheel(
 	const quality = QUALITY[hardware.tier];
 	const wheel = await createWheel(scene, quality);
 	wheel.root.position.y = AXLE_HEIGHT;
+	// What casts a shadow is sent to the GPU a second time, as one mesh. It goes now, a step before
+	// the lamps' maps are made, so that the browser is not held up by both at once.
+	const casters = mergeCasters(scene, wheel.casters);
 
 	await begin('Lighting the studio', 0.55);
 	// The floor is brightest under the wheel and falls away into the dark around it, as it does
@@ -260,7 +263,7 @@ export async function showWheel(
 			if (level.tier === tier) return;
 			tier = level.tier;
 			effects?.remove();
-			effects = createEffects(scene, camera, [key, back], wheel.meshes, wheel.casters, QUALITY[tier], (done) =>
+			effects = createEffects(scene, camera, [key, back], wheel.meshes, casters, QUALITY[tier], (done) =>
 				compiled?.(done)
 			);
 		},

@@ -3,6 +3,7 @@ import type { BaseTexture } from '@babylonjs/core/Materials/Textures/baseTexture
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { Scene } from '@babylonjs/core/scene.js';
+import { prune } from './shaders.ts';
 import { dataTexture, type carbonWeave } from './textures.ts';
 
 /** How a surface answers light. Colours are linear. */
@@ -34,6 +35,12 @@ export type Look = {
 
 export function material(scene: Scene, name: string, look: Look) {
 	const pbr = new PBRMaterial(name, scene);
+	// Babylon lets a material name its shader, and with the name say what is done to the shader's
+	// text before the browser is given it. The name stays. The text loses what it never calls.
+	pbr.customShaderNameResolve = (shader, _uniforms, _buffers, _samplers, _defines, _attributes, options) => {
+		if (options) options.processFinalCode = (_stage, code) => prune(code);
+		return shader;
+	};
 	pbr.albedoColor = new Color3(...look.colour);
 	pbr.metallic = look.metallic;
 	pbr.roughness = look.roughness;

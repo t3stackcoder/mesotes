@@ -43,6 +43,27 @@ const [FIRST_WINDOW, WINDOW] = [320, 1000];
 const [FIRST_SETTLE, SETTLE] = [1, 2];
 
 /**
+ * Where the browser keeps, from one visit to the next, how many levels above the tuner's guess
+ * the machine's level was found. A browser that keeps nothing for a site refuses with an error,
+ * and the tuner then starts from its guess on every visit.
+ */
+const FOUND_ABOVE = 'tuner-found-above';
+const recall = () => {
+	try {
+		return Number(localStorage.getItem(FOUND_ABOVE)) || 0;
+	} catch {
+		return 0;
+	}
+};
+const remember = (above: number) => {
+	try {
+		localStorage.setItem(FOUND_ABOVE, String(above));
+	} catch {
+		// Nothing is kept, and the next visit starts from the guess.
+	}
+};
+
+/**
  * Holds the scene at the highest level the machine draws within the time a frame has
  * (see hardware.ts).
  *
@@ -62,7 +83,9 @@ const [FIRST_SETTLE, SETTLE] = [1, 2];
  * third of a second and a step at a time, and `settled` resolves when it has. A scene that shows
  * its first picture then, and not before, is not seen to change level unless what the machine can
  * hold changes. Where the GPU can't be timed, the steps up are tries, and the tuner makes them
- * here. After that it tries only its way back to a level it has held.
+ * here. After that it tries only its way back to a level it has held. How far the level it finds
+ * is from the guess, it has the browser keep, and the next visit starts from there: a machine
+ * found again where it was last found changes level not even behind the curtain.
  *
  * `apply` is called with the starting level, and again at each change.
  *
@@ -82,11 +105,9 @@ export function autoTune(
 
 	const canvas = engine.getRenderingCanvas();
 	const pixels = (canvas?.clientWidth ?? 0) * (canvas?.clientHeight ?? 0) * devicePixelRatio ** 2;
-	let rung = Math.max(
-		LEVELS.findLastIndex((level) => level.tier === tier) - Math.max(Math.round(Math.log2(pixels / ORDINARY)), 0),
-		0
-	);
+	const guess = LEVELS.findLastIndex((level) => level.tier === tier) - Math.max(Math.round(Math.log2(pixels / ORDINARY)), 0);
 	let ceiling = LEVELS.length - 1;
+	let rung = Math.min(Math.max(guess + recall(), 0), ceiling);
 	// The current level hasn't yet held for a window.
 	let unproven = true;
 	// The tuner is still finding the level the machine holds.
@@ -160,6 +181,7 @@ export function autoTune(
 			step(1);
 		} else if (finding && (over === 0 || rung === 0)) {
 			finding = false;
+			remember(rung - guess);
 			found();
 		}
 	});
