@@ -180,10 +180,14 @@ export function buildTier(engine: WebGPUEngine, { tier }: Hardware) {
  * given nothing to keep. It still measures and reports, so that one picture or one timing can be
  * set against another made at the same level.
  *
- * Returns `settled`, `stop`, which stops the tuner, and `excuse`. A scene that moves a part of
- * itself for a while draws frames that cost more than its others, and a change of level then
+ * Returns `settled`, `stop`, which stops the tuner, `excuse` and `idle`. A scene that moves a part
+ * of itself for a while draws frames that cost more than its others, and a change of level then
  * would hold the part still for longer than a lower level would mend. It calls `excuse` in each
- * such frame, and the second that frame falls in is not judged.
+ * such frame, and the second that frame falls in is not judged. A scene whose picture stands still
+ * need not draw it again, and calls `idle` in each frame it leaves undrawn. Such a frame says
+ * nothing of the level, and a GPU that has rested is slow to its first frames after, so the tuner
+ * measures again from the next frame, reports nothing until a second of frames has been drawn, and
+ * does not judge that second.
  */
 export function autoTune(
 	engine: WebGPUEngine,
@@ -219,6 +223,8 @@ export function autoTune(
 	// The GPU's time for all the frames it has timed, in nanoseconds, and how many those are.
 	const timings = engine.getGPUFrameTimeCounter();
 	let [timeBefore, timedBefore] = [0, 0];
+	// The frame now ending was left undrawn.
+	let idle = false;
 
 	const step = (by: number) => {
 		rung += by;
@@ -232,6 +238,7 @@ export function autoTune(
 	const restart = () => {
 		frames = 0;
 		since = performance.now();
+		[timeBefore, timedBefore] = [timings.total, timings.count];
 	};
 	document.addEventListener('visibilitychange', restart);
 
@@ -245,16 +252,20 @@ export function autoTune(
 			});
 
 	const observer = engine.onEndFrameObservable.add(() => {
+		if (idle) {
+			idle = false;
+			settling = Math.max(settling, 1);
+			restart();
+			return;
+		}
 		frames++;
 		const now = performance.now();
 		if (now - since < (finding ? FIRST_WINDOW : WINDOW)) return;
 		const interval = (now - since) / frames;
-		restart();
-
 		// Averaged over the frames the GPU timed in this window, if it timed any.
-		const [time, count] = [timings.total, timings.count];
-		const gpu = count > timedBefore ? (time - timeBefore) / (count - timedBefore) / 1e6 : undefined;
-		[timeBefore, timedBefore] = [time, count];
+		const count = timings.count - timedBefore;
+		const gpu = count > 0 ? (timings.total - timeBefore) / count / 1e6 : undefined;
+		restart();
 		report?.({ level: pinned ?? LEVELS[rung], interval, gpu });
 		if (pinned) return;
 
@@ -317,6 +328,9 @@ export function autoTune(
 		excuse() {
 			// The window now being measured is left unjudged, as one after a change of level is.
 			settling = Math.max(settling, 1);
+		},
+		idle() {
+			idle = true;
 		},
 		stop() {
 			document.removeEventListener('visibilitychange', restart);

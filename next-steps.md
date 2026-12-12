@@ -4,15 +4,16 @@ Tracks the work in `WEBGPU-PLAN.md`. Update it as each stage ends.
 
 ## Where things stand
 
-Stage A is done (2026-12-12). Stage B is done (2026-12-12) and not committed, but for one decision
-that is the owner's: whether the softbox spike goes into the kit. Stages C to E are not started.
+Stage A is done (2026-12-12). Stage B is done (2026-12-12), but for one decision that is the
+owner's: whether the softbox spike goes into the kit. Stage C is done (2026-12-12), but for the
+owner's pick among the look choices. Stages D and E are not started.
 
 | Stage | State |
 |---|---|
 | A. Make ultra real and measurable | Done |
 | B. The fidelity a viewer sees | Done, but for the decision on the spike |
-| C. The rest, then measure | Next |
-| D. Further spikes | Not started |
+| C. The rest, then measure | Done, but for the pick of looks |
+| D. Further spikes | Next |
 | E. Demos | Not started |
 
 ## To decide: the softbox occlusion spike
@@ -48,17 +49,139 @@ pictures and timings are not in the repo.
 Recommended: take it into the kit, with the check on Babylon's text, once the owner has looked at
 the floor and the barrel. It is right where it applies and costs nothing.
 
-## Next: stage C
+## To pick: the look choices
 
-Wins 7 to 9 of the plan, then the measuring that decides items 11 to 18, then the look choices.
-Three things carry over from stage B:
+A before and after of each is in `exploded-view-pairs/look-choices/`, which git ignores. Each file
+is one view at `ultra@1`, 1600 by 900, with before on the left. Nothing of them is in the code.
+
+| Choice | What was tried | Files | Pixels that change by more than 2 of 255 |
+|---|---|---|---|
+| Fog off the wheel | Every material but the floor's opts out of fog | `no-fog-on-wheel-whole`, `-far` | 13% at the first view, 5% at 4 m |
+| Exposure | 1.3 in place of 1 | `exposure-1.3-whole`, `-tread` | 98% |
+| Bloom's threshold | 3 in place of 1 | `bloom-threshold-3-whole`, `-nut` | 0.3% at the first view, 3% close to the centre lock |
+| A floor in the reflections | The floor's pool of light painted into the lower half of the environment, 0.15 at its middle against the room's 0.02 | `floor-in-reflections-whole`, `-contact`, `-caliper` | 2% at the first view, 10% at the caliper |
+
+The orchestrator looked at one of the nine files, to see that the pairs are sound. It recommends
+none: these are for the owner's eye.
+
+## Next: stage D
+
+IBL shadows after its feature pre-check, then screen-space reflections, each on a throwaway branch.
+These carry over:
 
 1. **The spike**, once it is decided (above).
-2. **How wary the step up to more pixels should be.** At 1080p the RTX 4060 misses `ultra@1.5` by
-   a few tenths of a millisecond, on a rule that expects more cost than was measured (below).
-   Decide it on stage C's numbers, taken with nothing else on the GPU.
+2. **The look choices**, once they are picked (above).
 3. **Supersampling by eye**, in a real window: the step to it after the curtain on a first visit,
-   which stops the picture for a moment, and whether `ultra@1.5` reads as sharp as it measures.
+   and whether `ultra@1.5` reads as sharp as it measures. The stop at that step is now a third as
+   long (below).
+4. **A still picture and a hidden tab.** A picture that stands still is no longer drawn again. Hide
+   the tab for a while, come back, and see that the wheel is still on the canvas. Automation here
+   could not hide a tab.
+
+## What stage C changed
+
+Wins 7 to 9, in `engine.ts`, `stage.ts` and `tuner.ts`. Items 11 to 18 changed nothing (below).
+
+- **Win 7, draw only when the picture changes.** The loop and its pacing run on. The scene is drawn
+  while the camera, the wheel or the canvas changes, while effects are made off stage, while the
+  tuner finds its level and while shaders compile, and for three frames after.
+- **Win 8, the canvas's size.** It is the canvas's box in the display's own pixels, as a
+  `ResizeObserver` gives it, times the tuner's scale. A browser that doesn't give the box gets the
+  CSS size times the pixel ratio, as before. The engine's hardware scaling level is no longer set,
+  so Babylon keeps the bloom's kernel at 96 rendered pixels.
+- **Win 9, an opaque canvas.**
+
+Three things go beyond the plan's items.
+
+- **The tuner has `idle`.** The stage calls it in each frame it leaves undrawn. The tuner then
+  measures again from the next frame drawn, reports nothing until a second of frames has been
+  drawn, and does not judge that second. Without it the GPU's time for an undrawn frame, which is
+  about nothing, would have walked the level up.
+- **The status line holds the last second that was measured** while the picture stands still. And
+  the tuner does not climb while it stands still, since it has nothing to judge.
+- **A pinned level is drawn in every frame**, so that it can be timed with the view held still.
+
+## What stage C found
+
+On the RTX 4060 in the installed Chrome, headless, on the dev server, with nothing else at work on
+the GPU.
+
+**The wins.**
+
+- **A still picture costs nothing.** Settled and still, no render pass is begun. Drawing takes up
+  again for a drag and its inertia, the arrow keys, the mouse wheel, the buttons, a resize and the
+  header's pause switch, and stops again after each. The picture three seconds into a rest is the
+  same in every pixel.
+- **The canvas matches its box.** At a display scaling of 125%, 150% and 175% (set for the browser,
+  not emulated) the canvas had the box's pixels in 8 cases of 8. The old sizing was a pixel out in
+  6 of them.
+- **A step of resolution stops the page for a third as long.** On a first visit, at a canvas of
+  1250 by 584, the frames at the steps to `ultra@1.5` and `ultra@2` were 125 and 150 ms apart
+  before, and 38 and 50 ms after. No task on the page ran over 50 ms either way: the stop was in
+  the browser's GPU process, compiling the blur's new shader.
+- **The price of that:** the bloom is as wide in rendered pixels at every level, so on the screen
+  it is narrower at a higher scale and on a scaled display. At `ultra@2`, 0.27% of pixels differ by
+  more than 2 of 255 from before, all about the centre lock and the bolt heads.
+- **Nothing else moved.** At every level drawn at 100% or without bloom, the picture before and
+  after is the same in every pixel. The opaque canvas costs and saves nothing that was measured:
+  19.4 to 19.6 ms at `ultra@2` with it and without.
+
+**Each level, pinned, on a canvas of 1920 by 1080.** Times are in milliseconds for a frame.
+
+| Level | Pixels drawn | Frame every | GPU | The scene | Occlusion | Bloom and the rest of the chain | Not in a timed pass | Textures on the GPU |
+|---|---|---|---|---|---|---|---|---|
+| `low@0.5` | 960 x 540 | 16.7 | 2.6 | 2.3 | | 0.0 | 0.5 | 33 MB |
+| `low@0.7` | 1344 x 756 | 16.7 | 3.1 | 2.5 | | 0.1 | 0.6 | 44 MB |
+| `low@1` | 1920 x 1080 | 16.7 | 3.0 | 2.2 | | 0.1 | 0.6 | 68 MB |
+| `medium@0.8` | 1536 x 864 | 16.7 | 3.8 | 1.9 | 1.1 | 0.3 | 0.4 | 179 MB |
+| `medium@1` | 1920 x 1080 | 16.7 | 5.0 | 2.4 | 1.8 | 0.5 | 0.6 | 237 MB |
+| `high@0.8` | 1536 x 864 | 16.7 | 5.3 | 3.4 | 1.0 | 0.2 | 0.8 | 322 MB |
+| `high@1` | 1920 x 1080 | 16.7 | 5.5 | 3.3 | 1.2 | 0.2 | 0.9 | 437 MB |
+| `ultra@1` | 1920 x 1080 | 16.7 | 5.5 | 3.1 | 1.3 | 0.2 | 0.9 | 521 MB |
+| `ultra@1.5` | 2880 x 1620 | 16.7 | 10.4 | 6.0 | 3.4 | 0.5 | 1.9 | 921 MB |
+| `ultra@2` | 3840 x 2160 | 19.4 to 23.4, late | 19.4 to 23.1 | 10.6 | 7.6 | 1.1 | 3.8 | 1,482 MB |
+
+- The passes were timed over four seconds, a little after the GPU column, so a row's parts do not
+  sum to it exactly. The last pass, to the canvas, is not timed apart and is in "not in a timed
+  pass" with the resolves.
+- **The readings wander with heat.** `ultra@2` read 19.4 to 20.3 ms in six short runs and 23.1 ms
+  at the end of a run of all ten levels. Its row's parts are from that warm run.
+- **The low tier does not get cheaper with fewer pixels** on this GPU: about 3 ms at every scale.
+- **The page's processor time is the larger share at `ultra@1`:** 7.9 ms of a frame, against the
+  GPU's 5.5 ms.
+
+Timings were also taken on the Radeon 890M, which the plan did not ask for. They varied by 40%
+from one run to the next and decide nothing here.
+
+## Items 11 to 18 (decided: none is taken up)
+
+Each was judged by the orchestrator, from timings and from captures enlarged three to ten times.
+None was judged by the owner's eye, and none on a 4K display. A visitor comes no nearer than
+0.45 m. Close-ups were taken at 0.225 m or nearer, which at 1080p shows what 4K shows at 0.45 m.
+
+| # | Item | Found | Decided |
+|---|---|---|---|
+| 11 | Shadow filtering by tier | The key's shadow at medium filtering: 5.4 ms against 5.7 at `ultra@1`. The back lamp's at medium: no change. Up to 1.1% of pixels change by more than 2 of 255. | Left. 0.3 ms is not worth a second setting. |
+| 12 | Occlusion at full resolution on ultra | 5.8 ms against 4.6 at 1600 by 900. No halo round the spokes at half resolution, enlarged three times, and the picture at full resolution looks the same. | Rejected. |
+| 13 | Counts that ignore the tier | No facet on a spoke's corner, a bolt head, the centre lock or a hole's wall at 0.225 m. Carbon and lettering are sharp there. | Rejected. |
+| 14 | Reverse depth | Wheel apart, from 6 m: nine pixels differ by more than 20, all one glint on a bolt. No lettering was found to shimmer without it. It costs nothing. | Rejected, as the plan has it: adopt only if it is seen. |
+| 15 | What timing the GPU costs | 0.3 to 0.6 ms of the page's 7.9 ms of processor time a frame. | Left on. |
+| 16 | Shading aliasing at low and medium | The picture's change as the camera turns a thousandth of a radian, about the centre lock, at the 99th centile: 18 at `low@1`, 17 at `medium@1`, 17 at `ultra@1`. No moire in the captures. | Rejected. |
+| 17 | Sculpted fillets band | The upright's pocket is smooth at 0.225 m. | Rejected. |
+| 18 | Shallow relief in 8-bit normal maps | The axle's ground journal shows no bands at 0.12 m. | Rejected. |
+
+## The step up to more pixels (decided: left as it is)
+
+Stage B asked whether the rule is too wary: at 1080p the RTX 4060 stays at `ultra@1`, 5.5 ms where
+the rule wants 5.2, though `ultra@1.5` would hold at 10.4 ms.
+
+- The rule takes a frame's time to grow as its pixels do. From `ultra@1` to `ultra@1.5` it grew
+  1.9 times for 2.25 times the pixels. From `ultra@1.5` to `ultra@2` it grew 1.9 times for 1.8
+  times the pixels: more than the rule takes.
+- A level fails at 0.85 of a frame's time and is stepped up to at 0.7. The same level read 18%
+  slower warm than cool, which is most of that gap.
+- So the rule stays. What it costs is that this machine at 1080p draws `ultra@1` with two thirds
+  of its frame to spare.
 
 ## What stage B changed in the tuner
 
@@ -159,7 +282,6 @@ budget is now 46 KB, the least that passes, so the next addition is still caught
   line and the buttons, which sit over the canvas.
 - **Counting GPU memory.** Wrapping `GPUDevice.prototype.createTexture` before the page loads lists
   every texture with its size, format and sample count.
-
 - **Trying the tuner's rules.** `autoTune` runs under Node against a made-up engine and clock: it
   needs `performance.now`, `document`, `localStorage` and `devicePixelRatio`, and an engine with
   `enabledExtensions`, `getGPUFrameTimeCounter`, `getRenderingCanvas`, `getCaps`,
@@ -168,5 +290,15 @@ budget is now 46 KB, the least that passes, so the next addition is still caught
 - **Hiding the GPU's timer.** Wrapping `GPUAdapter.prototype.requestDevice` and the adapter's
   `features` before the page loads, to drop `timestamp-query`, gives the path Firefox and Safari
   take.
+- **Timing a still view.** A pinned level is drawn in every frame, so it can be timed with reduced
+  motion emulated. Without a pin, a still picture is not drawn and the status line holds its last
+  reading: leave reduced motion off, or drag.
+- **A display's scaling.** An emulated pixel ratio does not scale the box a `ResizeObserver`
+  gives. Start the browser with `--force-device-scale-factor=1.25` and no emulated viewport.
+- **The GPU's time for each pass.** With timing on, each render target has `gpuTimeInFrame`, and
+  the engine has `gpuTimeInFrameForMainPass`. Reading them from outside the page needs a handle on
+  the engine, which stage C put in `stage.ts` for the measuring and took out again.
+- **Run to run.** Take a level's time from several short runs. A long run warms the GPU, and the
+  last levels in it read slow.
 
-The scripts used for stages A and B were temporary and are not in the repo.
+The scripts used for stages A to C were temporary and are not in the repo.

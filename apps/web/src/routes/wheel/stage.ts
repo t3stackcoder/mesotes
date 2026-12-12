@@ -1,4 +1,5 @@
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
+import { WebGPUCacheRenderPipeline } from '@babylonjs/core/Engines/WebGPU/webgpuCacheRenderPipeline.js';
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
@@ -286,13 +287,13 @@ export async function showWheel(
 
 	// The canvas follows its box on the page, the display's pixel ratio and the tuner's scale. The
 	// lens's angle is measured across the box's shorter side, so the whole wheel is in the frame
-	// in a tall window as it is in a wide one.
+	// in a tall window as it is in a wide one. Says whether the canvas changed size.
 	const fit = () => {
-		setRenderScale(engine, scale);
 		camera.fovMode =
 			canvas.clientWidth < canvas.clientHeight
 				? ArcRotateCamera.FOVMODE_HORIZONTAL_FIXED
 				: ArcRotateCamera.FOVMODE_VERTICAL_FIXED;
+		return setRenderScale(engine, scale);
 	};
 	fit();
 
@@ -381,6 +382,14 @@ export async function showWheel(
 	/** When the last frame was shown from, as the browser gave it. */
 	let before = 0;
 
+	// A picture that would come out as the last did is not drawn again. The canvas keeps the last,
+	// and the GPU rests, where on a laptop its heat would in time slow it down. So a frame is drawn
+	// while the picture changes, and for `LINGER` frames after: a part whose shaders were compiling
+	// when it was due is drawn two frames after they are ready (see effects.ts).
+	const LINGER = 3;
+	/** How many more frames are to be drawn if nothing changes, and the camera's view in the last. */
+	let [owed, viewed] = [LINGER, -1];
+
 	/** Sets the wheel on its way to an amount apart, from 0, where it is whole, to 1. */
 	const go = (to: number, lasts: number, eased: boolean, arrived?: () => void) => {
 		// The lamps' shadows reach all the wheel reaches on the way, which is where it is wider.
@@ -393,6 +402,7 @@ export async function showWheel(
 		way = undefined;
 		aim(apart);
 		effects?.redrawShadows();
+		owed = LINGER;
 	};
 
 	// The camera sets off once the wheel is shown, which is once its level is settled.
@@ -404,7 +414,7 @@ export async function showWheel(
 			// (see effects.ts), when the picture it holds is all there is to show. The camera waits
 			// those frames out, and goes on from where that picture left it, and so does the wheel.
 			const onStage = !camera.outputRenderTarget;
-			if (onStage) fit();
+			const resized = onStage && fit();
 			round?.paused(!onStage || !settled);
 
 			// The wheel is placed where it has got to by the time this frame is shown from, which the
@@ -437,7 +447,24 @@ export async function showWheel(
 			}
 			before = now;
 
-			scene.render();
+			// The camera takes up what the visitor and its own way round ask of it here, and not as the
+			// scene is drawn, so that it is known by now whether it has moved. It hands out the same
+			// view, with the same number on it, for as long as it stands still.
+			camera.update();
+			const view = camera.getViewMatrix().updateFlag;
+			// The picture changes with the camera, the wheel and the canvas, and while effects are
+			// made off stage. It is drawn whether it changes or not while the tuner finds its level,
+			// which it finds by timing frames, at a pinned level, which is there to be timed, and
+			// while shaders compile.
+			const changed = view !== viewed || way || resized || !onStage;
+			if (changed || !settled || pinned || WebGPUCacheRenderPipeline.NumPendingPipelines > 0) owed = LINGER;
+			viewed = view;
+			if (owed > 0) {
+				owed--;
+				scene.render(false);
+			} else {
+				tuner.idle();
+			}
 			if (onStage) drawn();
 		});
 	});

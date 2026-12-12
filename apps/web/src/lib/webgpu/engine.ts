@@ -2,6 +2,12 @@ import { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js';
 import { ADAPTER } from './hardware.ts';
 
 /**
+ * The box each engine's canvas takes up on the page, in the display's own pixels, where the
+ * browser says how many those are.
+ */
+const boxes = new WeakMap<WebGPUEngine, ResizeObserverSize>();
+
+/**
  * Creates the engine on the adapter `probeHardware` found, with every feature and the highest
  * limits that adapter offers. It draws one frame in each `frameBudget`, which the probe measured.
  */
@@ -12,8 +18,23 @@ export async function createEngine(canvas: HTMLCanvasElement, frameBudget: numbe
 		setMaximumLimits: true,
 		// The scene is drawn into the post-process chain, which has its own multisampling
 		// (see effects.ts). Multisampling the canvas as well would only cost memory.
-		antialias: false
+		antialias: false,
+		// The picture covers the canvas and nothing shows through it, so the browser is told that it
+		// need not blend the canvas with the page behind.
+		premultipliedAlpha: false
 	});
+	// The canvas's box is a whole number of the display's pixels, which its size in CSS pixels times
+	// the display's pixel ratio is not, where the display is scaled by 125% or 150%. A canvas a
+	// pixel out is stretched to its box, and every line in it is blurred. A browser that doesn't say
+	// how many pixels the box has refuses to be asked, and the canvas is then sized from its CSS
+	// pixels (see `setRenderScale`).
+	const box = new ResizeObserver(([entry]) => boxes.set(engine, entry.devicePixelContentBoxSize[0]));
+	try {
+		box.observe(canvas, { box: 'device-pixel-content-box' });
+	} catch {
+		// Nothing is kept for this engine.
+	}
+	engine.onDisposeObservable.add(() => box.disconnect());
 	// Draws are kept as render bundles and replayed, not encoded again each frame. A change to a
 	// material's depth, culling or stencil state, or to a target's sample count, then needs
 	// `scene.resetDrawCache()`.
@@ -52,8 +73,14 @@ export async function createEngine(canvas: HTMLCanvasElement, frameBudget: numbe
 
 /**
  * Sets how many pixels are drawn, as a fraction of the display's own, along each axis. The
- * browser stretches the canvas back to its size on the page.
+ * browser stretches the canvas back to its size on the page. Says whether that changed the
+ * canvas's size: a canvas loses its picture when it does.
  */
 export function setRenderScale(engine: WebGPUEngine, scale: number) {
-	engine.setHardwareScalingLevel(1 / (devicePixelRatio * scale));
+	const canvas = engine.getRenderingCanvas();
+	const box = boxes.get(engine);
+	const width = box?.inlineSize ?? (canvas?.clientWidth ?? 0) * devicePixelRatio;
+	const height = box?.blockSize ?? (canvas?.clientHeight ?? 0) * devicePixelRatio;
+	// A canvas with no box on the page still has a pixel, since the GPU has no texture of none.
+	return engine.setSize(Math.max(Math.round(width * scale), 1), Math.max(Math.round(height * scale), 1));
 }
