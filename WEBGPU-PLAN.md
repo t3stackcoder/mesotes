@@ -211,7 +211,7 @@ change is verified before the next. A spike that ends in a go is then built into
 its stage.
 
 - **A. Make ultra real and measurable.** *Done 2026-12-12; what was found is in `next-steps.md`.* Step 0, then wins 1 and 2. After this the reference machine builds the ultra wheel, and any level can be pinned for a capture. Files: `tuner.ts`, `stage.ts`, `effects.ts`.
-- **B. The fidelity a viewer sees.**
+- **B. The fidelity a viewer sees.** *Done 2026-12-12, but for the decision on the spike; what was found, and where the tuner departs from the items above, is in `next-steps.md`. The spike found that spokes cannot shade the disc this way: the disc mirrors neither lamp's softbox.*
   - The softbox occlusion spike, on a throwaway branch: go or no-go with captures and timings. It answers finding 2, the largest visible gap.
   - The tuner as one piece: items 3-6 with the supersampling rungs (item 10). They belong together, because rungs above `ultra@1` are reached only if the step-up rule (item 5) is right. Item 10's memory and shimmer checks still decide whether both rungs stay.
 - **C. The rest, then measure.** Wins 7-9. Then record frame interval, GPU time per pass and GPU memory at each pinned level, decide items 11-18 on those numbers and report them, including what was rejected. Last, a before and after capture of each look choice in section 2, for your pick. Files: `stage.ts`, `engine.ts`, `effects.ts`, `quality.ts`.

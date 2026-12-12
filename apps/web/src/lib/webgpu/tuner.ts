@@ -17,7 +17,10 @@ export type Reading = {
 
 /**
  * The levels the tuner moves between, cheapest first. A tier gives up some resolution before it
- * gives up its effects, and the lowest tier gives up the most.
+ * gives up its effects, and the lowest tier gives up the most. Past the top tier there are no
+ * more effects to spend a GPU's spare time on, so it is spent on pixels: more are drawn than the
+ * display has, and the browser brings them down to it. That is what smooths the fine lines within
+ * a surface, which multisampling, smoothing only a surface's edges, leaves as they are.
  */
 const LEVELS: Level[] = [
 	{ tier: 'low', scale: 0.5 },
@@ -27,11 +30,24 @@ const LEVELS: Level[] = [
 	{ tier: 'medium', scale: 1 },
 	{ tier: 'high', scale: 0.8 },
 	{ tier: 'high', scale: 1 },
-	{ tier: 'ultra', scale: 1 }
+	{ tier: 'ultra', scale: 1 },
+	{ tier: 'ultra', scale: 1.5 },
+	{ tier: 'ultra', scale: 2 }
 ];
 
 /** The pixels of the canvas that the probe's guess at a tier is made for: about 1500 by 1000. */
 const ORDINARY = 1.5e6;
+/**
+ * The most pixels a level may draw where it draws more than the display has: as many as a display
+ * of 3840 by 2160 has. The top tier's targets for that many are about 1.5 GB of the GPU's memory.
+ */
+const MOST_PIXELS = 8.3e6;
+/**
+ * A level that failed is tried again on a canvas with under this share of the pixels it failed
+ * at. A level fails at 0.85 of a frame's time and is stepped up to at 0.7, and this is about the
+ * one over the other: the pixels a canvas must lose for the level to be worth the try.
+ */
+const FEWER_PIXELS = 0.8;
 
 /** How long the tuner judges at a time, in milliseconds: while it finds its first level, and after. */
 const [FIRST_WINDOW, WINDOW] = [320, 1000];
@@ -44,15 +60,15 @@ const [FIRST_SETTLE, SETTLE] = [1, 2];
 
 /**
  * Where the browser keeps, from one visit to the next, how many levels above the tuner's guess
- * the machine's level was found. A browser that keeps nothing for a site refuses with an error,
- * and the tuner then starts from its guess on every visit.
+ * the level is that the machine was found to hold. A browser that keeps nothing for a site refuses
+ * with an error, and the tuner then starts from its guess on every visit.
  */
 const FOUND_ABOVE = 'tuner-found-above';
-/** How many levels above the guess the machine's level was last found, if the browser has kept it. */
+/** How many levels above the guess the machine was found to hold, if the browser has kept it. */
 const recall = () => {
 	try {
 		const above = localStorage.getItem(FOUND_ABOVE);
-		return above === null ? undefined : Number(above) || 0;
+		return above === null ? undefined : Math.round(Number(above)) || 0;
 	} catch {
 		return undefined;
 	}
@@ -65,20 +81,41 @@ const remember = (above: number) => {
 	}
 };
 
+/** Whether the browser gives the GPU's own time for a frame. */
+const isTimed = (engine: WebGPUEngine) => engine.enabledExtensions.includes('timestamp-query');
+
 /**
- * Where the tuner starts: the rung it guesses at for a probe's tier (see `autoTune`), the rung it
- * starts on, and whether that is where the machine's level was found on an earlier visit.
+ * The ladder as the engine's canvas has it now: the canvas's pixels, the rung the tuner guesses at
+ * for a probe's tier (see `autoTune`), and the highest rung the canvas can be drawn at. A level
+ * that draws more pixels than the display has is left out where that is more than `MOST_PIXELS`,
+ * or wider than the GPU's largest texture. It is left out too where the GPU can't be timed: a
+ * frame rate that holds would keep a GPU at four times the pixels with nothing to say it had room.
+ */
+function ladderFor(engine: WebGPUEngine, tier: Tier) {
+	const canvas = engine.getRenderingCanvas();
+	const width = (canvas?.clientWidth ?? 0) * devicePixelRatio;
+	const height = (canvas?.clientHeight ?? 0) * devicePixelRatio;
+	const [pixels, widest] = [width * height, engine.getCaps().maxTextureSize / Math.max(width, height)];
+	const timed = isTimed(engine);
+	return {
+		pixels,
+		guess:
+			LEVELS.findIndex((level) => level.tier === tier && level.scale === 1) -
+			Math.max(Math.round(Math.log2(pixels / ORDINARY)), 0),
+		top: LEVELS.findLastIndex(
+			({ scale }) => scale <= 1 || (timed && pixels * scale ** 2 <= MOST_PIXELS && scale <= widest)
+		)
+	};
+}
+
+/**
+ * Where the tuner starts: the rung it starts on, and whether that is where the machine was found
+ * to hold on an earlier visit.
  */
 function startFor(engine: WebGPUEngine, tier: Tier) {
-	const canvas = engine.getRenderingCanvas();
-	const pixels = (canvas?.clientWidth ?? 0) * (canvas?.clientHeight ?? 0) * devicePixelRatio ** 2;
-	const guess = LEVELS.findLastIndex((level) => level.tier === tier) - Math.max(Math.round(Math.log2(pixels / ORDINARY)), 0);
+	const { guess, top } = ladderFor(engine, tier);
 	const above = recall();
-	return {
-		guess,
-		rung: Math.min(Math.max(guess + (above ?? 0), 0), LEVELS.length - 1),
-		foundBefore: above !== undefined
-	};
+	return { rung: Math.min(Math.max(guess + (above ?? 0), 0), top), foundBefore: above !== undefined };
 }
 
 /**
@@ -98,13 +135,23 @@ export function buildTier(engine: WebGPUEngine, { tier }: Hardware) {
  * (see hardware.ts).
  *
  * It judges one second of frames at a time. Two seconds over the frame time, and it steps down.
- * With room to spare, it steps up. A level that fails before it has held for a second, on the
- * way down as on the way up, is never climbed to again, so it can't swing between two levels.
+ * With room to spare, it steps up, once the level has held for two seconds, or for five where the
+ * GPU can't be timed. A level it steps up to, which fails before it has held for as many windows,
+ * is not climbed to again, and nor is a level that fails a second time, so the tuner can't swing
+ * between two levels for long. A level that fails once, having held, is not held against it: what
+ * slowed the machine may pass, and the tuner climbs back when it next has room. A level that is
+ * not climbed to may hold on a smaller canvas, and is tried again on one with a fifth fewer
+ * pixels.
  *
- * Where the GPU can be timed (the `timestamp-query` feature), room to spare is measured: the
- * frame took under half its time, or under a third where the step up is to the next tier, whose
- * effects can cost more than twice the last's. Where it can't, a frame rate that holds says only
- * that the level fits, not by how much, so the tuner waits longer and then tries.
+ * Where the GPU can be timed (the `timestamp-query` feature), room to spare is measured. A step up
+ * within a tier draws more pixels, and a frame's time grows with them at most: there is room when
+ * the frame, grown as the pixels grow, would take under 0.7 of its time. A step to the next tier
+ * needs the frame to take under a third, since a tier's effects can cost more than twice the
+ * last's. And frames that come late while the GPU is at work for under half the time from one to
+ * the next are late for something else, such as a slow processor, which a lower level would not
+ * mend: such a second is not judged. Where the GPU can't be timed, a frame rate that holds says
+ * only that the level fits, not by how much, so the tuner waits longer and then tries, and a late
+ * frame is the level's doing for all it can tell.
  *
  * It starts from the probe's tier, and a level lower for each time the canvas has twice the pixels
  * of an ordinary one, since a frame's cost grows with them. That is a guess, and a change of level
@@ -113,9 +160,18 @@ export function buildTier(engine: WebGPUEngine, { tier }: Hardware) {
  * third of a second and a step at a time, and `settled` resolves when it has. A scene that shows
  * its first picture then, and not before, is not seen to change level unless what the machine can
  * hold changes. Where the GPU can't be timed, the steps up are tries, and the tuner makes them
- * here. After that it tries only its way back to a level it has held. How far the level it finds
- * is from the guess, it has the browser keep, and the next visit starts from there: a machine
- * found again where it was last found changes level not even behind the curtain.
+ * here. After that it tries only its way back to a level it has held.
+ *
+ * How far the level it finds is from the guess, it has the browser keep, and the next visit starts
+ * from there: a machine found again where it was last found changes level not even behind the
+ * curtain. A higher level that holds once the scene is shown is kept in its place. A lower one is
+ * not. The tuner steps up to a level only with more room than the level needs to hold, so a
+ * machine kept at the level a busy moment left it at might never climb back, on that visit or a
+ * later one. One that is kept too high is found again behind the curtain.
+ *
+ * The levels above the display's own resolution are open to a GPU that can be timed, on a canvas
+ * small enough to be drawn at them (see `MOST_PIXELS`). A canvas that grows past that is brought
+ * down before its next frame.
  *
  * `apply` is called with the starting level, and again at each change.
  *
@@ -136,21 +192,28 @@ export function autoTune(
 	report?: (reading: Reading) => void,
 	pinned?: Level
 ) {
-	const timed = engine.enabledExtensions.includes('timestamp-query');
+	const timed = isTimed(engine);
 	if (timed) engine.captureGPUFrameTime(true);
+	// How many windows running a level holds for before it counts as held, and before the tuner
+	// steps up from it once the first level is found.
+	const patience = timed ? 2 : 5;
 
-	const start = startFor(engine, tier);
-	let ceiling = LEVELS.length - 1;
-	let rung = start.rung;
-	// The current level hasn't yet held for a window.
-	let unproven = true;
+	// The highest rung the tuner climbs to, and the canvas's pixels when it last came down.
+	let [ceiling, failedAt] = [LEVELS.length - 1, 0];
+	// The rungs that have failed.
+	const failed = new Set<number>();
+	let { rung } = startFor(engine, tier);
+	// The highest rung the browser has been given to keep on this visit.
+	let best = rung;
+	// The current level was stepped up to, and hasn't yet counted as held.
+	let trying = false;
 	// The tuner is still finding the level the machine holds.
 	let finding = !pinned;
 	let found = () => {};
 	const settled = new Promise<void>((resolve) => (found = resolve));
 	let settling = FIRST_SETTLE;
-	let over = 0;
-	let under = 0;
+	// Windows running that the level ran over, held, and held with room to spare.
+	let [over, held, under] = [0, 0, 0];
 	let frames = 0;
 	let since = performance.now();
 	// The GPU's time for all the frames it has timed, in nanoseconds, and how many those are.
@@ -159,9 +222,9 @@ export function autoTune(
 
 	const step = (by: number) => {
 		rung += by;
-		unproven = true;
+		trying = by > 0;
 		settling = finding ? FIRST_SETTLE : SETTLE;
-		over = under = 0;
+		over = held = under = 0;
 		apply(LEVELS[rung]);
 	};
 
@@ -171,6 +234,15 @@ export function autoTune(
 		since = performance.now();
 	};
 	document.addEventListener('visibilitychange', restart);
+
+	// A canvas that grows can outgrow a level above the display's resolution. It is brought down
+	// before a frame is drawn at it: that frame's targets could be more than the GPU has memory for.
+	const outgrown = pinned
+		? null
+		: engine.onBeginFrameObservable.add(() => {
+				const { top } = ladderFor(engine, tier);
+				if (rung > top) step(top - rung);
+			});
 
 	const observer = engine.onEndFrameObservable.add(() => {
 		frames++;
@@ -195,28 +267,44 @@ export function autoTune(
 			return;
 		}
 
-		if (interval > frameBudget * 1.2 || (gpu !== undefined && gpu > frameBudget * 0.85)) {
-			over++;
-			under = 0;
-		} else {
-			over = 0;
-			unproven = false;
-			const spare = LEVELS[rung + 1]?.tier === LEVELS[rung].tier ? 1 / 2 : 1 / 3;
-			// A GPU that can be timed has room if its time says so, and one that can't is tried.
-			under = (timed ? gpu !== undefined && gpu < frameBudget * spare : true) ? under + 1 : 0;
+		const { pixels, guess, top } = ladderFor(engine, tier);
+		const limit = pixels < failedAt * FEWER_PIXELS ? top : Math.min(ceiling, top);
+		const keep = () => {
+			best = rung;
+			remember(rung - guess);
+		};
+
+		const late = interval > frameBudget * 1.2;
+		// Late, and not for the level: the window is left unjudged.
+		const starved = late && gpu !== undefined && gpu < interval / 2;
+		if (!starved) {
+			if (late || (gpu !== undefined && gpu > frameBudget * 0.85)) {
+				over++;
+				held = under = 0;
+			} else {
+				over = 0;
+				if (++held === patience) {
+					trying = false;
+					if (rung > best) keep();
+				}
+				const [level, next] = [LEVELS[rung], LEVELS[rung + 1]];
+				const spare = next?.tier === level.tier ? 0.7 * (level.scale / next.scale) ** 2 : 1 / 3;
+				// A GPU that can be timed has room if its time says so, and one that can't is tried.
+				under = (timed ? gpu !== undefined && gpu < frameBudget * spare : true) ? under + 1 : 0;
+			}
 		}
 
 		// One slow window may be a hitch, so it takes two to step down. A step up is made at once
 		// while the first level is found, when a wrong one costs nothing that is seen.
-		const patience = finding ? 1 : timed ? 2 : 5;
 		if (over >= 2 && rung > 0) {
-			if (unproven) ceiling = rung - 1;
+			if (trying || failed.has(rung)) [ceiling, failedAt] = [rung - 1, pixels];
+			failed.add(rung);
 			step(-1);
-		} else if (under >= patience && rung < ceiling) {
+		} else if (under >= (finding ? 1 : patience) && rung < limit) {
 			step(1);
 		} else if (finding && (over === 0 || rung === 0)) {
 			finding = false;
-			remember(rung - start.guess);
+			keep();
 			found();
 		}
 	});
@@ -232,6 +320,7 @@ export function autoTune(
 		},
 		stop() {
 			document.removeEventListener('visibilitychange', restart);
+			engine.onBeginFrameObservable.remove(outgrown);
 			engine.onEndFrameObservable.remove(observer);
 			if (timed) engine.captureGPUFrameTime(false);
 		}

@@ -6,9 +6,9 @@ import { nextFrame, recordedShifts, recordShifts } from './frames.ts';
 
 /**
  * The most compressed JavaScript the landing page may load, in bytes. The
- * framework is about 40 KB of it and the page about 4 KB.
+ * framework is about 38 KB of it, and the layout and the page about 8 KB.
  */
-const SCRIPT_BUDGET = 45 * 1024;
+const SCRIPT_BUDGET = 46 * 1024;
 
 async function scrollThroughSections(page: Page) {
 	for (const section of await page.locator('main section').all()) {
