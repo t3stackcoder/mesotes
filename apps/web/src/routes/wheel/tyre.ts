@@ -95,9 +95,9 @@ export function outlineAt(along: number) {
 }
 /** How far the parting line's ridge reaches over the edge of the tread. */
 const RIDGE = 0.0012;
-const RUBBER: [number, number, number] = [0.022, 0.022, 0.023];
-/** The roughness of rubber as it leaves its mould: smooth, with a satin sheen. */
-const MOULDED = 0.5;
+const RUBBER: [number, number, number] = [0.009, 0.009, 0.0094];
+/** The roughness of rubber as it leaves its mould: smooth, with a dull sheen. */
+const MOULDED = 0.62;
 
 /** The radius at which the tyre comes out from behind the rim's lip. The rim holds it still below there. */
 const [LIP] = BEAD[2];
@@ -259,6 +259,7 @@ function createSidewall({ scene, quality }: Build, base: ProfilePoint[]) {
 			colour: RUBBER,
 			metallic: 0,
 			roughness: MOULDED,
+			mirrors: 0.5,
 			normal: relief
 		});
 	};
@@ -523,6 +524,7 @@ function createTread({ scene }: Build, half: ProfilePoint[]) {
 	const rubber = material(scene, 'tread rubber', {
 		colour: RUBBER,
 		metallic: 0,
+		mirrors: 0.5,
 		// The finish says how rough, as a part of this.
 		roughness: 1,
 		finish,

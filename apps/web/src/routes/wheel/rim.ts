@@ -37,8 +37,8 @@ import {
 const SEAT = 0.254;
 /** One repeat of the carbon weave. */
 const WEAVE = 0.012;
-/** The lacquer's roughness: a satin, which shows the weave without mirroring the room. */
-const SATIN = 0.24;
+/** The lacquer's roughness: a gloss cut back a little, which mirrors a softbox as a bar of light with a soft edge. */
+const GLOSS = 0.1;
 
 export function createRim(build: Build) {
 	const { scene, quality, finish } = build;
@@ -74,7 +74,7 @@ export function createRim(build: Build) {
 	const inside: ProfilePoint[] = [outside[outside.length - 1], [BORE, 0.03], [BORE, -0.06], flange[0]];
 	/** A turned part's carbon, with the weave at its own size along the part's profile. */
 	const turnedCarbon = (name: string, profile: ProfilePoint[]) =>
-		carbonFibre(scene, name, weave, [(0.235 * TURN) / WEAVE, lengthOf(profile) / WEAVE], SATIN);
+		carbonFibre(scene, name, weave, [(0.235 * TURN) / WEAVE, lengthOf(profile) / WEAVE], GLOSS);
 	const barrel = revolve('barrel', scene, outside, { segments });
 	barrel.material = turnedCarbon('barrel carbon', outside);
 	// The bore is shut in by the wheel itself: the spokes, the disc and the upright stand between
@@ -93,7 +93,7 @@ export function createRim(build: Build) {
 	const ROOT = 0.87;
 	/** The girth and length a spoke's weave is laid by. */
 	const [GIRTH, LENGTH] = [0.078, 0.218];
-	const spokeCarbon = carbonFibre(scene, 'spoke carbon', weave, [GIRTH / WEAVE, LENGTH / WEAVE], SATIN);
+	const spokeCarbon = carbonFibre(scene, 'spoke carbon', weave, [GIRTH / WEAVE, LENGTH / WEAVE], GLOSS);
 
 	/**
 	 * The outline of a rectangle of these half-sizes with its corners rounded, those at +y to one

@@ -9,12 +9,13 @@ import { Scene } from '@babylonjs/core/scene.js';
 import gsap from 'gsap';
 import { createEffects, mergeCasters } from '#lib/webgpu/effects.ts';
 import { createEngine, setRenderScale } from '#lib/webgpu/engine.ts';
-import { BACK_LIGHT, createStudioEnvironment, KEY_LIGHT } from '#lib/webgpu/environment.ts';
+import { createStudioEnvironment, SOFTBOXES } from '#lib/webgpu/environment.ts';
 import type { Hardware } from '#lib/webgpu/hardware.ts';
 import { material } from '#lib/webgpu/materials.ts';
 import { QUALITY, TIERS, type Tier } from '#lib/webgpu/quality.ts';
 import { dataTexture } from '#lib/webgpu/textures.ts';
 import { autoTune, buildTier, type Level, type Reading } from '#lib/webgpu/tuner.ts';
+import { PARTING } from './parts.ts';
 import { AXLE_HEIGHT, outlineAt, TYRE_RADIUS } from './tyre.ts';
 import { createWheel } from './wheel.ts';
 
@@ -83,9 +84,15 @@ export type Status = Reading & { hardware: string };
 
 /**
  * How long the wheel takes, in seconds, to come all the way apart at the pace it is played at,
- * and to go straight to either end.
+ * and at the pace it goes straight to either end at. And how long it takes to get up to its pace,
+ * or to come to a stop from it.
  */
-const [PLAY, SKIP] = [10, 2];
+const [PLAY, SKIP, EASE] = [10, 2, 0.5];
+/**
+ * Where the camera stands to see the wheel apart: beside it, and this far round toward the back of
+ * it, in radians. From there the pieces are in a row, and none of them hides the one behind.
+ */
+const BESIDE = 0.5;
 
 /**
  * Draws the wheel on a studio floor, while a camera goes all the way round it.
@@ -98,7 +105,11 @@ const [PLAY, SKIP] = [10, 2];
  * takes it apart and puts it back together. `play` sets it going at a steady pace toward 1, where
  * it is all apart, or toward 0, where it is whole, and calls `arrived` when it gets there. `skip`
  * takes it all the way in two seconds, or at once for a visitor who asks for less motion. `pause`
- * stops it where it is. `dispose` stops everything and frees the GPU.
+ * brings it to a stop. It sets off, turns back and stops gently. `dispose` stops everything and
+ * frees the GPU.
+ *
+ * Until the visitor reaches for the camera, it turns to stand beside the wheel as the wheel comes
+ * apart, and back as the wheel goes together.
  */
 export async function showWheel(
 	canvas: HTMLCanvasElement,
@@ -141,9 +152,12 @@ export async function showWheel(
 	camera.panningSensibility = 0;
 	camera.attachControl(canvas);
 
-	// A lamp stands where each of the studio's two large softboxes is, so shadows agree with
-	// reflections. The room mirrors in every part, but only a lamp casts shadows, so the lamps
-	// carry most of the light and the room is turned down to make up for it.
+	// A lamp stands where each of the studio's softboxes is, so shadows agree with reflections. The
+	// room lights every part, but only a lamp casts shadows on what does not mirror the room: the
+	// rubber, the paint and the floor. So the lamps at the two large softboxes carry about half of
+	// such a part's light. Were they to carry more, the tyre would be pale beside the lacquer and
+	// the metal, which only the room lights. The other lamps give no light of their own: their
+	// shadows say what hides each softbox from a part that mirrors it (see materials.ts).
 	const LAMP_DISTANCE = 3;
 	// A lamp's shadows are kept from this far above the middle of the wheel, toward the lamp, to
 	// this far past it, where the wheel's shadow ends on the floor.
@@ -160,8 +174,7 @@ export async function showWheel(
 		light.shadowMaxZ = LAMP_DISTANCE + LAMP_BELOW;
 		return light;
 	};
-	const key = lamp('key', KEY_LIGHT, 5);
-	const back = lamp('back', BACK_LIGHT, 4);
+	const lamps = SOFTBOXES.map(({ toward }, index) => lamp(`lamp ${index}`, new Vector3(...toward), [2.5, 2][index] ?? 0));
 
 	const pinned = pinnedLevel();
 	const quality = QUALITY[pinned?.tier ?? buildTier(engine, hardware)];
@@ -199,7 +212,7 @@ export async function showWheel(
 	// The floor is lit by the key and little else, so the wheel's shadow on it is deep. A floor
 	// that mirrored the softboxes as the wheel does would be grey to the horizon from wherever
 	// they are in view.
-	floorLook.environmentIntensity = 0.15;
+	floorLook.environmentIntensity = 0.07;
 	floorLook.specularIntensity = 0;
 	// The tyre stands between the floor under it and the room, and the floor is darkest where
 	// they touch. About half of a studio floor's light is its key's, which the tyre hides only
@@ -214,7 +227,7 @@ export async function showWheel(
 	floorLook.ambientTextureImpactOnAnalyticalLights = 0.5;
 	floor.material = floorLook;
 	// One shadow on the floor, the key's.
-	back.excludedMeshes.push(floor);
+	for (const lamp of lamps.slice(1)) lamp.excludedMeshes.push(floor);
 	for (const mesh of [floor, ...wheel.meshes]) {
 		// A copy takes this from the part it copies.
 		if (!mesh.isAnInstance) mesh.receiveShadows = true;
@@ -224,20 +237,22 @@ export async function showWheel(
 	}
 
 	await createStudioEnvironment(scene, quality.environmentSize);
-	scene.environmentIntensity = 0.45;
 
 	// The wheel comes apart along its axle (see below), and a part that has gone along it is nearer
-	// one lamp and further from the other, by about half as far as it has gone. A lamp's shadows
-	// reach as far as its frustum, which is fitted here round the casters where they are once the
-	// wheel is `amount` apart, and is then held. A lamp left to fit its own does so in every frame,
-	// and whatever a shadow falls on is then sent to the GPU again in every frame the wheel moves in.
+	// one lamp and further from another. A lamp's shadows reach as far as its frustum, which is
+	// fitted here round the casters where they are once the wheel is `amount` apart, and is then
+	// held. A lamp left to fit its own does so in every frame, and whatever a shadow falls on is
+	// then sent to the GPU again in every frame the wheel moves in.
 	const whole = wheel.explode(0);
 	const fitted = new Matrix();
 	const aim = (amount: number) => {
 		const reach = wheel.explode(amount);
 		for (const caster of wheel.casters) caster.computeWorldMatrix(true);
-		const gone = 0.55 * Math.max(whole.front - reach.front, reach.back - whole.back);
-		for (const lamp of [key, back]) {
+		const grown = Math.max(whole.front - reach.front, reach.back - whole.back);
+		for (const lamp of lamps) {
+			// A part that has gone along the axle is nearer the lamp or further from it by as much of
+			// that as the lamp's ray runs along the axle, and a little is added.
+			const gone = (Math.abs(lamp.direction.z) / lamp.direction.length() + 0.08) * grown;
 			lamp.shadowMinZ = LAMP_DISTANCE - LAMP_ABOVE - gone;
 			lamp.shadowMaxZ = LAMP_DISTANCE + LAMP_BELOW + gone;
 			// The lamp looks along its shadows, as the generator of them has it look.
@@ -277,7 +292,7 @@ export async function showWheel(
 			if (level.tier === tier) return;
 			tier = level.tier;
 			effects?.remove();
-			effects = createEffects(scene, camera, [key, back], wheel.meshes, casters, QUALITY[tier], (done) =>
+			effects = createEffects(scene, camera, lamps, wheel.meshes, casters, QUALITY[tier], (done) =>
 				compiled?.(done)
 			);
 		},
@@ -305,7 +320,7 @@ export async function showWheel(
 
 		// The camera goes all the way round the wheel, once every 24 seconds, across its face
 		// first. The wheel stands still on its axle, so that its lettering can be read on the way.
-		// It sets off when the first picture is drawn (see below).
+		// It sets off when the first picture is drawn (see below), and waits while the wheel is apart.
 		round = gsap.to(camera, {
 			alpha: camera.alpha + 2 * Math.PI,
 			duration: 24,
@@ -313,16 +328,19 @@ export async function showWheel(
 			repeat: -1,
 			paused: true
 		});
-		// The view is the visitor's from the moment they reach for it. The tween is forgotten as
-		// well as killed: one that is killed while it waits sets off again when it is told to go on.
-		const stop = () => {
-			round?.kill();
-			round = undefined;
-		};
-		for (const reach of ['pointerdown', 'wheel', 'keydown']) {
-			canvas.addEventListener(reach, stop, { once: true });
-		}
 	});
+	// The view is the scene's to choose until the visitor reaches for it, and theirs from that
+	// moment. The tween is forgotten as well as killed: one that is killed while it waits sets off
+	// again when it is told to go on.
+	let directed = true;
+	const release = () => {
+		directed = false;
+		round?.kill();
+		round = undefined;
+	};
+	for (const reach of ['pointerdown', 'wheel', 'keydown']) {
+		canvas.addEventListener(reach, release, { once: true });
+	}
 	// The header's switch pauses this scene as it pauses the others.
 	const pause = document.querySelector<HTMLInputElement>('#pause-motion');
 	const setPaused = () => gsap.globalTimeline.paused(pause?.checked ?? false);
@@ -370,15 +388,22 @@ export async function showWheel(
 	};
 	let span = spanOf(whole);
 
-	// How far apart the wheel is, and where it is on its way to: from one amount to another, in so
-	// many seconds, of which so many have gone. A way that is `eased` sets off and arrives gently.
+	// How far apart the wheel is, how fast that is changing, in amounts a second, and where it is on
+	// its way to: from one amount to another, at so many amounts a second at most, or to a stop
+	// short of there if it is `stopping`. It gets up to its pace, and comes down from it, over
+	// `EASE` seconds, so that it sets off, turns back and stops gently.
 	// The camera stands back from what the lens spanned as the wheel set off to what it must span
 	// where the wheel is going, a little at every step of the way. Were it to stand back only as
 	// the wheel outgrew the frame, it would wait most of the way and then go all at once.
-	let apart = 0;
+	let [apart, speed] = [0, 0];
 	let way:
-		| { from: number; to: number; lasts: number; gone: number; eased: boolean; spans: [from: number, to: number]; arrived?: () => void }
+		| { from: number; to: number; pace: number; stopping: boolean; spans: [from: number, to: number]; arrived?: () => void }
 		| undefined;
+	// Where the camera was when the wheel left whole, and how far round it turns from there to
+	// stand beside the wheel: to the nearer side of it, the shorter way round. It is beside the
+	// wheel by the time the groups behind the wheel have parted, and back where it was when the
+	// wheel is whole again, to go on round from there.
+	let turn = { from: 0, by: 0 };
 	/** When the last frame was shown from, as the browser gave it. */
 	let before = 0;
 
@@ -390,16 +415,28 @@ export async function showWheel(
 	/** How many more frames are to be drawn if nothing changes, and the camera's view in the last. */
 	let [owed, viewed] = [LINGER, -1];
 
-	/** Sets the wheel on its way to an amount apart, from 0, where it is whole, to 1. */
-	const go = (to: number, lasts: number, eased: boolean, arrived?: () => void) => {
+	/**
+	 * Sets the wheel on its way to an amount apart, from 0, where it is whole, to 1, at `pace`
+	 * amounts a second. At an endless pace it is there in the next frame.
+	 */
+	const go = (to: number, pace: number, arrived?: () => void) => {
+		if (apart === 0) {
+			// The camera's own way round waits from here, where the camera is to come back to.
+			round?.pause();
+			const ways = [BESIDE, Math.PI - BESIDE].map(
+				(beside) => ((((beside - camera.alpha) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI
+			);
+			turn = { from: camera.alpha, by: Math.abs(ways[0]) < Math.abs(ways[1]) ? ways[0] : ways[1] };
+		}
 		// The lamps' shadows reach all the wheel reaches on the way, which is where it is wider.
 		aim(Math.max(apart, to));
-		way = { from: apart, to, lasts, gone: 0, eased, spans: [span, spanOf(wheel.explode(to))], arrived };
+		way = { from: apart, to, pace, stopping: false, spans: [span, spanOf(wheel.explode(to))], arrived };
 		wheel.explode(apart);
 	};
 	/** Leaves the wheel where it is, with the lamps' shadows fitted to it there. */
 	const rest = () => {
 		way = undefined;
+		speed = 0;
 		aim(apart);
 		effects?.redrawShadows();
 		owed = LINGER;
@@ -415,7 +452,7 @@ export async function showWheel(
 			// those frames out, and goes on from where that picture left it, and so does the wheel.
 			const onStage = !camera.outputRenderTarget;
 			const resized = onStage && fit();
-			round?.paused(!onStage || !settled);
+			round?.paused(!onStage || !settled || apart > 0 || way !== undefined);
 
 			// The wheel is placed where it has got to by the time this frame is shown from, which the
 			// browser gives, and not by the time the page came to draw it, which is late by however long
@@ -424,12 +461,32 @@ export async function showWheel(
 			// back to the page, counts as a tenth of a second.
 			const now = Number(document.timeline.currentTime);
 			if (way && onStage) {
-				way.gone += Math.min((now - before) / 1000, 0.1);
-				const done = way.gone < way.lasts ? way.gone / way.lasts : 1;
-				const through = way.eased ? done * done * (3 - 2 * done) : done;
-				apart = way.from + (way.to - way.from) * through;
+				const elapsed = Math.min((now - before) / 1000, 0.1);
+				let done = way.pace === Infinity;
+				if (!done) {
+					const [left, ahead] = [Math.abs(way.to - apart), Math.sign(way.to - apart)];
+					// Its speed changes by this much a second: enough to reach its pace, or to shed a
+					// greater speed that an earlier way left it with, in `EASE` seconds.
+					const ramp = Math.max(way.pace, Math.abs(speed)) / EASE;
+					// It goes no faster than it can stop from in what is left of the way, and no slower
+					// than gets it there.
+					const most = Math.max(Math.sqrt(2 * left * ramp), ramp * elapsed);
+					const wanted = way.stopping ? 0 : ahead * Math.min(way.pace, most);
+					speed += Math.min(Math.max(wanted - speed, -ramp * elapsed), ramp * elapsed);
+					const next = apart + speed * elapsed;
+					done = way.stopping ? speed === 0 : (way.to - next) * ahead <= 0;
+					// A wheel that is turned back goes on a little the way it was going, and no further
+					// than either end.
+					apart = Math.min(Math.max(next, 0), 1);
+				}
+				if (done && !way.stopping) apart = way.to;
 				const reach = wheel.explode(apart);
 				camera.target.z = (reach.front + reach.back - whole.front - whole.back) / 2;
+				if (directed) {
+					const turned = Math.min(apart / PARTING[1], 1);
+					camera.alpha = turn.from + turn.by * turned * turned * (3 - 2 * turned);
+				}
+				const through = way.to === way.from ? 1 : (apart - way.from) / (way.to - way.from);
 				// Never nearer than keeps all of the wheel in the frame.
 				const grown = Math.max(way.spans[0] * (way.spans[1] / way.spans[0]) ** through, spanOf(reach)) / span;
 				span *= grown;
@@ -439,10 +496,10 @@ export async function showWheel(
 				// A frame the wheel moves in draws its shadows again, and costs more than the frames the
 				// level was found on. A change of level would stop the wheel until its effects were made.
 				tuner.excuse();
-				if (done === 1) {
-					const { arrived } = way;
+				if (done) {
+					const { arrived, stopping } = way;
 					rest();
-					arrived?.();
+					if (!stopping) arrived?.();
 				}
 			}
 			before = now;
@@ -478,12 +535,14 @@ export async function showWheel(
 
 	return {
 		play(to: 0 | 1, arrived: () => void) {
-			go(to, Math.abs(to - apart) * PLAY, false, arrived);
+			go(to, 1 / (PLAY - EASE), arrived);
 		},
 		skip(to: 0 | 1) {
-			go(to, still.matches ? 0 : SKIP, true);
+			go(to, still.matches ? Infinity : 1 / (SKIP - EASE));
 		},
-		pause: rest,
+		pause() {
+			if (way) way.stopping = true;
+		},
 		dispose() {
 			pause?.removeEventListener('change', setPaused);
 			gsap.globalTimeline.paused(false);

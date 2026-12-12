@@ -17,8 +17,15 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js';
 import { SSAO2RenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline.js';
 import type { Scene } from '@babylonjs/core/scene.js';
+import { shadeSoftboxes } from './materials.ts';
 import type { Quality } from './quality.ts';
 
+/**
+ * The size of the shadow map of a lamp that gives no light, at most. Its shadow's edge is three
+ * texels wide (see materials.ts): a softbox is broad, and leaves a soft shadow. On a subject a
+ * metre across that is 2 to 3 cm, about the edge of a spoke's shadow on what is just behind it.
+ */
+const SOFTBOX_MAP = 128;
 /** How far a shadow's casters are set back from their lamp, in metres, so that none shades itself. */
 const SET_BACK = 0.0027;
 /**
@@ -89,6 +96,8 @@ export function mergeCasters(scene: Scene, casters: AbstractMesh[]) {
  * Distances are in metres, for a subject about a metre across: `parts` is every mesh of it, and
  * `casters` is those of them with a shadow to cast, as one mesh (see `mergeCasters`). It stands
  * still under its lamps, the first of which is the key, so their shadows are drawn once and kept.
+ * The lamps are one to a softbox of the room, in the softboxes' order, and one that gives no light
+ * is there for its shadow alone (see `shadeSoftboxes`).
  * When it has moved, `redrawShadows` draws them once more. What a lamp's shadows reach is the
  * scene's to say: it fits each lamp's frustum before it calls this, since a lamp left to fit its
  * own round the casters does so again in every frame. A frustum the scene fits again is taken up
@@ -122,10 +131,17 @@ export function createEffects(
 		// touch the ground. It reads its map many times a pixel, far apart, and on a map larger
 		// than 2048 those reads cost four times as much and show nothing more.
 		const hardening = quality.contactHardening && index === 0;
+		// A lamp that gives no light shades only what mirrors its softbox (see materials.ts), from a
+		// small map. And no part is lit by it, so that no part's shader has it to work out: a lamp
+		// lights only the meshes it is told to, once it is told of any, and this one is told of a
+		// mesh no camera draws.
+		const unlit = lamp.intensity === 0;
+		if (unlit) lamp.includedOnlyMeshes = [casters.mesh];
+		const size = unlit ? SOFTBOX_MAP : hardening ? 2048 : Infinity;
 		// Both kinds of shadow read the depths a lamp's map keeps, and nothing of its colours. A map
 		// has them all the same, in one channel or in four, and one is a quarter of the memory.
 		const shadow = new ShadowGenerator(
-			hardening ? Math.min(quality.shadowMapSize, 2048) : quality.shadowMapSize,
+			Math.min(quality.shadowMapSize, size),
 			lamp,
 			undefined,
 			undefined,
@@ -151,6 +167,7 @@ export function createEffects(
 			shadow.contactHardeningLightSizeUVRatio = (SOFTENING * deep) / wide;
 		});
 	measure();
+	shadeSoftboxes(scene, shadows);
 
 	// The pipelines run in the order they are made, and each reads what the one before drew.
 	const pipelines: { dispose(): void }[] = [];
@@ -185,12 +202,17 @@ export function createEffects(
 	image.samples = quality.occlusionSamples > 0 ? 1 : samples;
 	image.fxaaEnabled = !quality.multisampling;
 	image.bloomEnabled = quality.bloom;
-	image.bloomThreshold = 1;
+	// Bare metal that mirrors a softbox is several times white, and white is where it should end. The
+	// glow is for what is brighter still: the glint off a polished edge.
+	image.bloomThreshold = 4;
 	image.bloomWeight = 0.25;
 	image.bloomKernel = 96;
 	image.bloomScale = 0.5;
 	// Khronos PBR Neutral: made for products, it keeps a paint's hue and saturation where a
 	// filmic curve would wash them out.
+	// The softboxes are set for what mirrors them. What only scatters their light, as rubber does,
+	// is dim beside that, and the picture is exposed a little for it.
+	image.imageProcessing.exposure = 1.2;
 	image.imageProcessing.toneMappingEnabled = true;
 	image.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL;
 	// A dark gradient shows the steps between a display's levels. Noise finer than a step hides them.
@@ -258,6 +280,7 @@ export function createEffects(
 			enter(entering.length);
 			offstage.dispose();
 			for (const pipeline of pipelines) pipeline.dispose();
+			shadeSoftboxes(scene);
 			for (const shadow of shadows) shadow.dispose();
 			scene.resetDrawCache();
 		},

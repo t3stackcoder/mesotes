@@ -206,7 +206,7 @@ Dropped as gimmicks or poor value: motion blur, a section cut (parts are hollow 
 
 ## 4. Execution order
 
-All five stages get done, in this order, which puts what a viewer sees ahead of housekeeping. Every
+All six stages get done, in this order, which puts what a viewer sees ahead of housekeeping. Every
 change is verified before the next. A spike that ends in a go is then built into the kit as part of
 its stage.
 
@@ -215,8 +215,16 @@ its stage.
   - The softbox occlusion spike, on a throwaway branch: go or no-go with captures and timings. It answers finding 2, the largest visible gap.
   - The tuner as one piece: items 3-6 with the supersampling rungs (item 10). They belong together, because rungs above `ultra@1` are reached only if the step-up rule (item 5) is right. Item 10's memory and shimmer checks still decide whether both rungs stay.
 - **C. The rest, then measure.** *Done 2026-12-12, but for the pick of looks; what was measured, and what was decided on it, is in `next-steps.md`. None of items 11-18 is taken up.* Wins 7-9. Then record frame interval, GPU time per pass and GPU memory at each pinned level, decide items 11-18 on those numbers and report them, including what was rejected. Last, a before and after capture of each look choice in section 2, for your pick. Files: `stage.ts`, `engine.ts`, `effects.ts`, `quality.ts`.
-- **D. Further spikes, on throwaway branches.** IBL shadows, after its feature pre-check; then screen-space reflections. Each ends in a go or no-go with captures and timings.
-- **E. Demos.** All seven, in their ranked order: choreography with narrated stages (1, 2), the camera (3), asking about a part (4, list and fade before pick and outline), guides (5), the brake test (6), then showing the tuner's work (7).
+- **D. Further spikes, on throwaway branches.** *Done 2026-12-12: both end in a no-go, to be confirmed; what was found is in `next-steps.md`. IBL shadows drop the wheel to 20 frames a second as it comes apart, and Babylon's reflections soften or speckle rough metal.* IBL shadows, after its feature pre-check; then screen-space reflections. Each ends in a go or no-go with captures and timings.
+- **E. Showroom quality.** *Added 2026-12-12 at the owner's direction, ahead of the demos. A first pass was made the same day and the owner rejected it: the shade it added is wrong once the wheel is apart. What is to be mended, and what it found, changed and measured, is in `next-steps.md`.* The wheel, as it is today, is to look, act and breathe like a true professional racing wheel made for the showroom, and to look as good as it could. A showroom moves, and shows what it displays from every angle. So the wheel is judged live: from all the way round, close up and standing back, turning, coming apart and going back together. It is not judged from one still view. Stages A to D did not get it there. They made the kit build its top level and hold it, and their three attempts at parts that shade and mirror one another (the softbox spike, IBL shadows, Babylon's reflections) put nothing into the picture. This stage is judged by the owner's eye, and not by counts of pixels.
+  - **Look first.** Whoever takes the stage goes all the way round the live wheel in a real window on the RTX 4060, whole and apart, still and moving, near and far, and writes down everything that does not look or act like a real racing wheel in a showroom, the worst first. That list is the stage's work, and comes ahead of the items below. Nobody has yet looked at the wheel this way: the items below come from the audit and the spikes.
+  - **Settle what is open.** The softbox spike and the four look choices (fog, exposure, bloom's threshold, a floor in the reflections) all change the look, and all wait on the owner.
+  - **Parts that mirror and shade one another.** This is finding 2, and still the largest gap that is known. Two routes are left. One is a reflections pass of the kit's own that mirrors only smooth surfaces, such as lacquer, and leaves every other pixel as it was: Babylon's pass got the reflection right there and spoiled the rough metal beside it. The other is lamps, with a shadow map each, for the strips or the front card, which are what light the disc, so that the spokes shade it.
+  - **How it acts.** How the wheel turns, comes apart, goes back together and comes to rest, and how the camera goes round it, are part of the stage wherever the list finds them short. The choreography and the camera of stage F (demos 1 and 3) may be brought forward for it.
+  - **Then whatever the list puts next:** materials, lighting, geometry or the tyre.
+  - **Limits it works within.** The frame budget holds at `ultra@1` on the RTX 4060, with the wheel still and with it coming apart, so nothing is made again in every frame a part moves in. The lower tiers still hold their frame. Nothing softens or speckles what it does not improve. It is measured and judged on the RTX 4060 only, and in a real window as well as a headless one.
+  - **Done when** the owner, going round the live wheel, whole and apart, still and moving, says it is there.
+- **F. Demos.** All seven, in their ranked order: choreography with narrated stages (1, 2), the camera (3), asking about a part (4, list and fade before pick and outline), guides (5), the brake test (6), then showing the tuner's work (7).
 
 Nothing is committed unless you ask.
 
@@ -234,7 +242,8 @@ the next.
 | B, after the tuner work | One read-only reviewer (Opus 5.5, high effort). | The reviewer gets the diff, `tuner.ts` and those items of this plan, and not the orchestrator's reasoning, so its read is its own. |
 | C. Wins 7-9, then measure | Orchestrator alone, with you for the captures. | `stage.ts` and `engine.ts` again; then the limit is the reference GPU and an eye on the captures. One pinned level at a time. |
 | D. Further spikes | Orchestrator alone, in series: IBL shadows, then reflections. | Reflections need prepass data that an IBL tier would replace, so the second spike depends on how the first ends. |
-| E. Demos | Orchestrator alone, in series. | Demos 1, 3 and 4 all go through `explode` and `stage.ts`. Demo 2 touches only the page, but it is too small to be worth a handoff. |
+| E. Showroom quality | For the owner to assign. The orchestrator of stages A to D is off this work from 2026-12-12, at the owner's direction. | Its bar is the owner's eye on the live wheel, so the owner sees it as it goes and says when it is there. |
+| F. Demos | Orchestrator alone, in series. | Demos 1, 3 and 4 all go through `explode` and `stage.ts`. Demo 2 touches only the page, but it is too small to be worth a handoff. |
 
 Rules that keep agents apart:
 
@@ -256,4 +265,5 @@ Rules that keep agents apart:
   - Items 3-6: 6x CPU throttle holds the level; fullscreen and back lifts the ceiling; a borderline level left for minutes does not swing.
   - Item 7: settled and still, GPU use falls to about zero; drag, inertia, the buttons and the pause switch all still draw.
   - Item 8: at 125% and 150% display scaling the canvas matches the device-pixel box, and a first-time resolution step shows no long task.
+  - Stage E: the live wheel in a real window on the RTX 4060, from all the way round, whole and apart, still and moving, passed by the owner; and the frame budget held at `ultra@1` with the wheel still and coming apart.
 - What I may not be able to do myself: captures and timings need a real GPU behind the browser. If automation here cannot reach one, I will give you the exact URLs and what to read off the status line.
