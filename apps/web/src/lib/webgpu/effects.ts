@@ -179,7 +179,10 @@ export function createEffects(
 	}
 
 	const image = new DefaultRenderingPipeline('image', true, scene, [camera]);
-	image.samples = samples;
+	// This pipeline multisamples what is drawn into it. That is the scene, unless ambient occlusion
+	// comes first: the scene is then drawn, multisampled, into the targets occlusion reads, and what
+	// is drawn into this pipeline is occlusion's picture, one flat sheet with no edge to smooth.
+	image.samples = quality.occlusionSamples > 0 ? 1 : samples;
 	image.fxaaEnabled = !quality.multisampling;
 	image.bloomEnabled = quality.bloom;
 	image.bloomThreshold = 1;

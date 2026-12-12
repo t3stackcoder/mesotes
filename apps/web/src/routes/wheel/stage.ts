@@ -11,9 +11,9 @@ import { createEngine, setRenderScale } from '#lib/webgpu/engine.ts';
 import { BACK_LIGHT, createStudioEnvironment, KEY_LIGHT } from '#lib/webgpu/environment.ts';
 import type { Hardware } from '#lib/webgpu/hardware.ts';
 import { material } from '#lib/webgpu/materials.ts';
-import { QUALITY, type Tier } from '#lib/webgpu/quality.ts';
+import { QUALITY, TIERS, type Tier } from '#lib/webgpu/quality.ts';
 import { dataTexture } from '#lib/webgpu/textures.ts';
-import { autoTune, type Reading } from '#lib/webgpu/tuner.ts';
+import { autoTune, buildTier, type Level, type Reading } from '#lib/webgpu/tuner.ts';
 import { AXLE_HEIGHT, outlineAt, TYRE_RADIUS } from './tyre.ts';
 import { createWheel } from './wheel.ts';
 
@@ -63,6 +63,18 @@ function shadeUnderTyre(size: number, reach: number) {
 		}
 	}
 	return shade;
+}
+
+/**
+ * The level the page's address asks for, as `?level=ultra@1.5` does: a tier, and the resolution
+ * as a fraction of the display's, to at most twice it. The wheel is then built at that tier and
+ * held at that level (see tuner.ts), so that a picture or a timing can be made again at the same
+ * level. An address that asks for none, or for one there isn't, leaves the level to the tuner.
+ */
+function pinnedLevel(): Level | undefined {
+	const asked = new URLSearchParams(location.search).get('level')?.split('@') ?? [];
+	const [tier, scale] = [asked[0] as Tier, Number(asked[1])];
+	return asked.length === 2 && TIERS.includes(tier) && scale > 0 && scale <= 2 ? { tier, scale } : undefined;
 }
 
 /** The machine's GPU, and the tuner's latest second of frames on it. */
@@ -150,7 +162,8 @@ export async function showWheel(
 	const key = lamp('key', KEY_LIGHT, 5);
 	const back = lamp('back', BACK_LIGHT, 4);
 
-	const quality = QUALITY[hardware.tier];
+	const pinned = pinnedLevel();
+	const quality = QUALITY[pinned?.tier ?? buildTier(engine, hardware)];
 	const wheel = await createWheel(scene, quality);
 	wheel.root.position.y = AXLE_HEIGHT;
 	// What casts a shadow is sent to the GPU a second time, as one mesh. It goes now, a step before
@@ -267,7 +280,8 @@ export async function showWheel(
 				compiled?.(done)
 			);
 		},
-		(reading) => report({ ...reading, hardware: hardware.gpu })
+		(reading) => report({ ...reading, hardware: hardware.gpu }),
+		pinned
 	);
 
 	// The canvas follows its box on the page, the display's pixel ratio and the tuner's scale. The
