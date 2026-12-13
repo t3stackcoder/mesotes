@@ -1,9 +1,9 @@
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
-import { arc, drilled, lattice, meshFrom, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { createSheet, letter, texelsOf } from '#lib/webgpu/lettering.ts';
-import { material } from '#lib/webgpu/materials.ts';
-import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
-import { dataTexture, milled } from '#lib/webgpu/textures.ts';
+import { arc, drilled, lattice, meshFrom, revolve, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { createSheet, letter, texelsOf } from '@mesotes/webgpu/lettering';
+import { material } from '@mesotes/webgpu/materials';
+import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '@mesotes/webgpu/sculpt';
+import { dataTexture, milled } from '@mesotes/webgpu/textures';
 import { BEARING, SEAL, SEAL_BACK } from './axle.ts';
 import { EAR_BACK, LUG_ALONG, LUG_BACK, LUG_OUT, PLACE } from './caliper.ts';
 import {

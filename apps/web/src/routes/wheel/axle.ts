@@ -1,7 +1,7 @@
-import { arc, meshFrom, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { letter, texelsOf } from '#lib/webgpu/lettering.ts';
-import { material } from '#lib/webgpu/materials.ts';
-import { dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import { arc, meshFrom, revolve, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { letter, texelsOf } from '@mesotes/webgpu/lettering';
+import { material } from '@mesotes/webgpu/materials';
+import { dataTexture, normalsFromHeights } from '@mesotes/webgpu/textures';
 import {
 	along,
 	around,

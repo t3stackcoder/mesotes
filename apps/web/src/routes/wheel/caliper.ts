@@ -3,11 +3,11 @@ import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { arc, lattice, meshFrom, revolve, sweep, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { createSheet, heightsOf, letter, texelsOf } from '#lib/webgpu/lettering.ts';
-import { material } from '#lib/webgpu/materials.ts';
-import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
-import { dataTexture, grain, mottle, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import { arc, lattice, meshFrom, revolve, sweep, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { createSheet, heightsOf, letter, texelsOf } from '@mesotes/webgpu/lettering';
+import { material } from '@mesotes/webgpu/materials';
+import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '@mesotes/webgpu/sculpt';
+import { dataTexture, grain, mottle, normalsFromHeights } from '@mesotes/webgpu/textures';
 import { FACES, MIDDLE, PAD } from './disc.ts';
 import {
 	aim,

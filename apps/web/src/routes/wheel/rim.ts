@@ -1,10 +1,10 @@
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import { arc, drilled, lattice, revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { createSheet, heightsOf, letter, texelsOf } from '#lib/webgpu/lettering.ts';
-import { carbonFibre, material } from '#lib/webgpu/materials.ts';
-import { carbonWeave, dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import { arc, drilled, lattice, revolve, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { createSheet, heightsOf, letter, texelsOf } from '@mesotes/webgpu/lettering';
+import { carbonFibre, material } from '@mesotes/webgpu/materials';
+import { carbonWeave, dataTexture, normalsFromHeights } from '@mesotes/webgpu/textures';
 import { HUB_BACK, JOURNAL, NOSE, NOSE_THREAD, NUT_FOOT, PEGS } from './axle.ts';
 import {
 	along,

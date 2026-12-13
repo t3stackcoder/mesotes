@@ -1,7 +1,7 @@
 import type { Scene } from '@babylonjs/core/scene.js';
-import { drilled, lattice, meshFrom, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { material } from '#lib/webgpu/materials.ts';
-import { dataTexture, grain, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import { drilled, lattice, meshFrom, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { material } from '@mesotes/webgpu/materials';
+import { dataTexture, grain, normalsFromHeights } from '@mesotes/webgpu/textures';
 import { FLANGE, HUB_BACK, PEG_COLLAR, PEGS, PILOT } from './axle.ts';
 import { along, around, capScrew, finishFor, lengthOf, piece, stamped, TURN, washer, type Build } from './parts.ts';
 

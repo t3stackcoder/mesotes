@@ -66,7 +66,7 @@
 			Scene: OneDoor,
 			hue: 'fuchsia'
 		},
-		// What the 3D helpers in src/lib/webgpu are for. The wheel that was built with them is a
+		// What the 3D helpers in packages/webgpu are for. The wheel that was built with them is a
 		// link and nothing more: the engine is fetched by the wheel's own page, so this one stays
 		// as light as it was.
 		{

@@ -4,11 +4,11 @@ import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh.js';
 import type { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { lattice, meshFrom, revolve, sweep, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { createSheet, heightsOf, letter, texelsOf, type Sheet } from '#lib/webgpu/lettering.ts';
-import { material, type Look } from '#lib/webgpu/materials.ts';
-import type { Quality } from '#lib/webgpu/quality.ts';
-import { dataTexture, normalsFromHeights, turned } from '#lib/webgpu/textures.ts';
+import { lattice, meshFrom, revolve, sweep, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { createSheet, heightsOf, letter, texelsOf, type Sheet } from '@mesotes/webgpu/lettering';
+import { material, type Look } from '@mesotes/webgpu/materials';
+import type { Quality } from '@mesotes/webgpu/quality';
+import { dataTexture, normalsFromHeights, turned } from '@mesotes/webgpu/textures';
 
 /*
  * What the wheel's parts share. Lengths are in metres. The axle is the z axis, and the wheel's

@@ -4,10 +4,13 @@ FROM node:24-alpine AS build
 RUN corepack enable
 WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/webgpu/package.json packages/webgpu/
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter web
+# `web...` is the web app and the workspace packages it depends on, which build first.
+RUN pnpm install --frozen-lockfile --filter web...
+COPY packages/webgpu/ packages/webgpu/
 COPY apps/web/ apps/web/
-RUN pnpm --filter web build
+RUN pnpm --filter web... build
 
 # Every web dependency is a devDependency, so the build is self-contained.
 FROM node:24-alpine

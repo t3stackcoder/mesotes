@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from './axe.ts';
 
 /**
- * The page at /wheel puts the WebGPU helpers (apps/web/src/lib/webgpu) under pressure,
+ * The page at /wheel puts the WebGPU helpers (packages/webgpu) under pressure,
  * but only on a machine with a GPU, and the browser these tests run in is given none. What is
  * held to here is the other half of having no WebGL to fall back on: a visitor who can't be
  * shown the wheel is told why, and is sent none of the engine.

@@ -3,6 +3,7 @@
 **/.turbo
 **/.svelte-kit
 apps/web/build
+packages/*/dist
 apps/api/bin
 apps/compute/target
 e2e

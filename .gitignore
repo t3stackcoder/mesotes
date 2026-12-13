@@ -9,6 +9,9 @@ apps/web/.svelte-kit/
 apps/web/build/
 vite.config.ts.timestamp-*
 
+# packages
+packages/*/dist/
+
 # api
 apps/api/bin/
 

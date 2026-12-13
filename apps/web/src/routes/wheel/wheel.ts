@@ -2,8 +2,8 @@ import letters from '@fontsource-variable/inter/files/inter-latin-wght-normal.wo
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { loadFont } from '#lib/webgpu/lettering.ts';
-import type { Quality } from '#lib/webgpu/quality.ts';
+import { loadFont } from '@mesotes/webgpu/lettering';
+import type { Quality } from '@mesotes/webgpu/quality';
 import { createAxle } from './axle.ts';
 import { createBrake } from './brake.ts';
 import { along, casts, createFinishes, LEAVING, LETTERS, PARTING, type Piece } from './parts.ts';

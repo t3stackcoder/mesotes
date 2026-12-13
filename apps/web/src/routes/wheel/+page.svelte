@@ -1,5 +1,5 @@
 <!--
-	Shows what the WebGPU helpers (src/lib/webgpu) make, from all the way round: a race wheel with a carbon fibre
+	Shows what the WebGPU helpers (packages/webgpu) make, from all the way round: a race wheel with a carbon fibre
 	rim, a track tyre and a drilled brake disc under a six-piston caliper, lit as a studio would
 	light it, at the highest level of detail this machine draws in time for every frame. The line
 	under the wheel says which level that is, and what the tuner measured in the last second.
@@ -12,7 +12,7 @@
 <script lang="ts">
 	import type { Attachment } from 'svelte/attachments';
 	import { fade } from 'svelte/transition';
-	import { probeHardware } from '#lib/webgpu/hardware.ts';
+	import { probeHardware } from '@mesotes/webgpu/hardware';
 	import type { Shown, Status } from './stage.ts';
 
 	let status = $state<Status>();

@@ -1,0 +1,29 @@
+{
+	"name": "@mesotes/webgpu",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./*": {
+			"types": "./dist/*.d.ts",
+			"default": "./dist/*.js"
+		}
+	},
+	"files": [
+		"dist",
+		"src"
+	],
+	"scripts": {
+		"build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc",
+		"dev": "tsc --watch --preserveWatchOutput",
+		"check": "tsc --noEmit",
+		"prepack": "pnpm build"
+	},
+	"peerDependencies": {
+		"@babylonjs/core": "^9.39.0"
+	},
+	"devDependencies": {
+		"@babylonjs/core": "^9.39.0",
+		"typescript": "^6.0.3"
+	}
+}

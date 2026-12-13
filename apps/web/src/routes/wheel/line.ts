@@ -1,10 +1,10 @@
 import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import { revolve, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { createSheet, letter, texelsOf } from '#lib/webgpu/lettering.ts';
-import { material } from '#lib/webgpu/materials.ts';
-import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '#lib/webgpu/sculpt.ts';
-import { dataTexture, normalsFromHeights } from '#lib/webgpu/textures.ts';
+import { revolve, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { createSheet, letter, texelsOf } from '@mesotes/webgpu/lettering';
+import { material } from '@mesotes/webgpu/materials';
+import { chamfer, cut, fromAxis, join, meet, sculpt, slab, type Solid } from '@mesotes/webgpu/sculpt';
+import { dataTexture, normalsFromHeights } from '@mesotes/webgpu/textures';
 import { INLET } from './caliper.ts';
 import {
 	aim,

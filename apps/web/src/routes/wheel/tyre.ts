@@ -1,8 +1,8 @@
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
-import { arc, lattice, spline, type ProfilePoint } from '#lib/webgpu/geometry.ts';
-import { createSheet, heightsOf, letter, texelsOf, type Lettering } from '#lib/webgpu/lettering.ts';
-import { material } from '#lib/webgpu/materials.ts';
-import { dataTexture, grain, normalsFromHeights, turned } from '#lib/webgpu/textures.ts';
+import { arc, lattice, spline, type ProfilePoint } from '@mesotes/webgpu/geometry';
+import { createSheet, heightsOf, letter, texelsOf, type Lettering } from '@mesotes/webgpu/lettering';
+import { material } from '@mesotes/webgpu/materials';
+import { dataTexture, grain, normalsFromHeights, turned } from '@mesotes/webgpu/textures';
 import { LETTERS, piece, TURN, type Build } from './parts.ts';
 
 /*
