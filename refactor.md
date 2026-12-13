@@ -1,95 +1,119 @@
-# Refactor: closing out the wheel
+# Plan: what Babylon.js can still give the wheel
 
-What is left before `/wheel` is showroom and production ready, in the order to do it. Everything
-is judged on the RTX 4060, in the installed Chrome, in a real window.
+Find what Babylon.js 9 and WebGPU offer that [@mesotes/webgpu](packages/webgpu) does not use,
+and bring in what makes the wheel at `/wheel` more real, without a frame that stutters.
 
-## Where it stands
+The package is on the latest Babylon.js, 9.39.0. So the question is not whether it is behind, but
+how much of that release it uses, and whether what it does by hand has a better answer there.
 
-- The working tree holds the reworked softbox shade and the tightening that followed it, and what
-  was done from this list on 12 December: the liner's look, the coarser shapes for the shadows,
-  and the scripts in [e2e/wheel](e2e/wheel). None of it is committed. `pnpm check` passes, and
-  `pnpm test:e2e` (77).
-- A frame has 16.7 ms. With the wheel moving, pinned at `ultra@1`, the GPU takes 11.6 to 14.4 ms
-  in a real window of 2536 by 1296, the more the warmer the machine. On a canvas of 2880 by 1620,
-  warm, it takes 16.0 ms, where it took 16.8, and 95 frames in 100 take under 18.4.
-- In a ten-second play of about 590 frames, 1 to 7 come late on *Power saver*, and none on
-  *Balanced*.
-- The pictures each choice of look was made from are in `exploded-view-pairs/look-choices`.
+Everything is judged on the reference machine: the RTX 4060, in the installed Chrome, in a real
+window.
 
-## 1. The look
+## The balance
 
-Each is a change of look, so each is drawn two or three ways, side by side, for the owner to pick.
+Every change is weighed by three things, in this order.
 
-1. **The tyre's inner liner:** changed, for the owner to confirm (`liner-*.png`). It has
-   `mirrors: 0.5` and the roughness of the tyre's outside, and was still pale. So it is darker
-   with depth, down to 0.3 of its light from 6 cm inside a bead
-   ([tyre.ts](apps/web/src/routes/wheel/tyre.ts), `createLiner`), and its label with it. A grey
-   sheen is left just inside the bead, where the liner is seen edge on.
-2. **The bearings and their spacers glow white:** not changed, because nothing tried mends it
-   (`bearings.png`, `bearings-from-behind.png`, `centre-lock-halo.png`).
-   - A roughness of 0.26 or 0.32 spreads the white wider, and a colour of 0.52 takes a twentieth
-     off the pixels near white. The metal mirrors the key softbox at about six times white
-     whatever its roughness, since the softbox is wider than the highlight.
-   - The spacers are whiter than the races, and they are `turned` steel, not `ground`.
-   - What keeps a race's form is a smoother steel, 0.12, where the white is a band and the rest
-     is dark. With no stretch to the highlight (`brushed`) the form is plainest, and the band
-     blooms more. Half the stretch is worse than either.
-   - The centre lock is the same case: one pale tone, with a halo at its edge.
-   - So this is not the metal's to mend alone. What is left to try is the light on these parts,
-     or the bloom's threshold, which every glint shares.
-3. **The floor shadow of the small parts:** left as it is. A `SOFTENING` of 0.086 does what was
-   hoped: the blobs merge into one faint band, and the tyre's shadow stays crisp where it touches
-   (`floor-shadow-*.png`). At 0.13 the whole wheel's shadow is lost too. But 0.086 costs 2 to
-   3.5 ms of the GPU in every frame on a canvas of 2880 by 1620, still or moving, since the
-   shadow's reads are further apart. It is the owner's to weigh against section 2.
-4. **The owner goes round the live wheel:** whole and apart, still and moving, near and far.
-   What that turns up is added here. The look is done when the owner says so.
+1. **Realism is the goal.** The wheel should look like a photograph of the real parts in a real
+   studio: light and materials that behave as they would. It is what is pushed for, and the last
+   thing given up.
+2. **Smoothness is the floor.** Whatever moves does so without a late frame, a stutter or a
+   hitch. It is not traded away, except for an exception named in this file with its reason,
+   such as the build before the wheel is first shown.
+3. **Fidelity is the budget.** Resolution, shadow sharpness, geometry, texture detail and
+   sampling take whatever time a frame has left.
 
-## 2. Smoothness
+When something has to give, fidelity gives first. Then a realism feature moves up a tier, so a
+machine that draws it smoothly keeps it and one that can't goes without. Smoothness does not give.
 
-1. **The late frames are the machine's:** found out, with
-   `node e2e/wheel/play.ts ultra@1 --window`, in the same window, one plan after the other.
-   - On *Balanced*, four plays of 594 frames each had no late frame. The page takes 5 ms for a
-     frame, and 11 ms at most.
-   - On *Power saver*, the same plays had 7, 1, 4 and 2 late frames. The page takes 10 ms for a
-     frame, and 24 to 44 ms at most: its thread runs at half speed throughout, and slower still
-     for a moment at a time.
-   - Windows is on *Power saver* again, as it was.
-2. **They do not remain, so this waits.** It is worth doing only for a visitor whose machine
-   saves power, for whom a frame at half speed would then still fit. Drawing takes 5 ms of the
-   page's thread on *Balanced*, and 10 on *Power saver*.
-   - `follow` works out every caster's place whether it moved or not: 0.4 ms.
-   - The shade's plugin sets the same values for every part, and could set them once a frame:
-     0.3 to 0.5 ms.
-   - Babylon's snapshot rendering, which does not walk the meshes at all. It has rules about
-     what may change between frames, so it is a spike that ends in a go or a no-go.
-3. **Coarser shapes for the shadows:** done. The caliper's body and the pads' plates cast their
-   shadows as the same solids cut from cubes of the tier's `sculptCell`, as the upright is
-   (`sculpt`'s `shadowCell`). What casts a shadow is 850 thousand triangles, where it was 1.28
-   million. The nine views differ in under 80 pixels of two million. On a canvas of 2880 by 1620,
-   warm and moving, the GPU's mean is 16.0 ms, under the 16.7 a frame has.
-4. **Only if the slowest frames matter:** 5 in 100 still take over 18.4 ms there, as they did.
-   The tuner would find its level with the wheel still and hold it while the wheel moves,
-   whatever that costs. It would need to time a moving frame before it settles.
+Realism is often cheap: right values for a material, and light that obeys the physics, cost
+little in a frame. So a change is first made right, then made detailed.
 
-## 3. Shipping
+## How a change is judged
 
-1. **Commit the working tree,** when the owner says to, as the changes it is made of: the shade,
-   the lamps left off bare metal, the wait for a rested GPU, the three helpers moved into the
-   kit, the liner, the coarser shapes for the shadows, the scripts, and the docs.
-2. **Keep the comparison:** done. [e2e/wheel](e2e/wheel) has `views.ts`, `compare.ts` and
-   `play.ts`, on the repo's own Playwright and the installed Chrome. Two captures of one tree are
-   the same to the pixel.
-3. **Other browsers.** Playwright's Firefox (159) draws the wheel in a window, half a minute
-   after the page opens, at `medium`: its adapter names no GPU, and a frame comes every 18 to
-   20 ms. One run in four was still tuning after 90 seconds, and was not seen again. Given no
-   GPU, it says so. Playwright's WebKit has no WebGPU, and says so. Safari itself and a
-   released Firefox are not on this machine, and have not been tried.
-4. **For every change above:** the nine views compared before and after, `pnpm check`,
-   `pnpm test:e2e`, and the README's WebGPU section kept true.
+- **Pictures.** The nine views ([views.ts](e2e/wheel/views.ts)) before and after, compared to the
+  pixel ([compare.ts](e2e/wheel/compare.ts)), and against the reference photographs. A change of
+  look is drawn two or three ways, side by side, for the owner to pick.
+- **Motion.** [play.ts](e2e/wheel/play.ts) plays the wheel apart and back together, on Windows'
+  *Balanced* and *Power saver* plans. A change may add no late frame. The GPU's time for a frame,
+  still and moving, is recorded before and after at every level the tuner climbs to.
+- **Tiers.** Each feature names the lowest tier it is drawn at, and the tuner still finds and
+  holds a level on the reference machine.
+- **Hitches.** Whatever compiles shaders or builds resources does so before the wheel is shown,
+  or off stage, never while it moves.
+- **The rest.** `pnpm check` and `pnpm test:e2e` pass, so a visitor without a GPU is still told
+  why and sent none of the engine. The README's WebGPU section stays true.
 
-## Not now
+## 1. A baseline
 
-- The loop that draws only a picture that changes, and the lamp at each softbox, stay in the
-  wheel's stage ([stage.ts](apps/web/src/routes/wheel/stage.ts)). They go into the kit when a
-  second scene shows what the two have in common.
+Before anything changes, record the wheel as it is: the nine views at each tier, `play.ts` on both
+power plans, and the GPU's time for a frame, still and moving, at each level. Every later step is
+compared with this, so it is measured fresh, and kept with the pictures it was made from.
+
+## 2. References
+
+Gather photographs of the real parts under studio light: a carbon fibre rim, a drilled brake disc,
+a six-piston caliper, a track tyre's sidewall and tread, bare, lacquered and turned metal, and a
+braided line. The owner approves the set. Every judgement of realism is made against it, so that it
+is not taste each time.
+
+## 3. What the package uses
+
+Read every module of the package and list each Babylon.js and WebGPU feature it uses: the module,
+the tiers it is on, and what it costs. Mark what the package does by hand where Babylon.js may have
+its own, such as the studio's light computed in code and the softbox shade. This is read from the
+code, not from the README, and written here.
+
+| Feature | Module | Tiers | Cost | By hand? |
+| ------- | ------ | ----- | ---- | -------- |
+
+## 4. What Babylon.js 9 offers
+
+List what 9.39.0 offers for rendering, from its changelog, its documentation and the installed
+source, not from memory.
+
+- **In scope:** lights, shadows, materials, the light of the environment, post-processing,
+  anti-aliasing, the frame graph, compute shaders, geometry, textures and shaders made in code,
+  animation, and what makes a frame cheaper, such as snapshot rendering, culling and instancing.
+- **Out of scope** unless the wheel needs it: physics, GUI, XR, audio, particles, sprites,
+  navigation, Gaussian splats and model loaders.
+
+## 5. The gaps
+
+One table of every feature from step 4 that the package does not use. For each: what it would make
+more real or smoother on the wheel, its likely cost in a frame, the tier it would sit in, and a
+verdict of **adopt**, **try** or **skip**, with the reason. Skipping because the wheel has no use
+for it is a verdict. What matters is that each is decided, not left unasked. The owner reviews the
+table before anything is tried.
+
+| Feature | What it would give the wheel | Likely cost | Tier | Verdict | Why |
+| ------- | ---------------------------- | ----------- | ---- | ------- | --- |
+
+These bear most on what the wheel shows, so they are checked first. Each is from memory until
+step 4 confirms what 9.39.0 has.
+
+- **Rectangular area lights.** The studio's softboxes are rectangles. Today they light the wheel
+  as an image computed in code, with a lamp at each for shadows.
+- **Shadows of the environment's light.** Babylon.js's own answer to what the softbox shade does
+  by hand: dimming what a part mirrors where something stands between it and the light.
+- **The OpenPBR material,** which may model clear-coated carbon and bare metals more truly.
+- **The frame graph,** which could hold the chain of effects the package builds by hand.
+- **Temporal anti-aliasing, screen-space reflections, depth of field and motion blur.**
+- **Compute shaders,** to make textures and geometry on the GPU, so the wheel is ready sooner.
+
+## 6. Experiments
+
+Each **try** is made on the wheel, one at a time, the most realism for the least time first. Each
+is judged as above, then adopted, moved up a tier, or dropped, and the outcome and its reason go
+into the table. A dropped experiment leaves no code behind.
+
+## 7. Adoption
+
+What any scene would use goes into the package, and what only the wheel needs stays in the wheel's
+own code. What it replaces is removed. Its tier, its cost and what it does are written into the
+README, and the wheel is measured again against the baseline.
+
+## A second scene
+
+The wheel stays the test until a gap marked **adopt** or **try** cannot be shown on it: glass and
+other clear materials, liquids, particles, or a scene of many objects. Then a second scene is
+proposed to the owner, with the gaps it would show, before any of it is built.
