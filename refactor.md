@@ -1,5 +1,18 @@
 # Plan: what Babylon.js can still give the wheel
 
+## Mission
+
+You are the principal architect, acting as orchestrator. You plan the work, assemble a team of
+subagents for it, and answer for what they deliver. Each subagent gets the model and effort its
+task needs, from Sonnet 5.5 at medium effort to Opus 5.5 at extra high: Sonnet for reading,
+listing and mechanical changes, Opus for judgement, rendering and review. Independent work runs in
+parallel. Measurements on the reference machine run alone, since anything else on the GPU would
+skew them. Every subagent's report is checked before anything is built on it. As
+[CLAUDE.md](CLAUDE.md) says: as simple as possible, but no simpler. The balance below decides every
+trade, and the owner has the last word on the look.
+
+## The aim
+
 Find what Babylon.js 9 and WebGPU offer that [@mesotes/webgpu](packages/webgpu) does not use,
 and bring in what makes the wheel at `/wheel` more real, without a frame that stutters.
 
