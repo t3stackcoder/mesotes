@@ -350,6 +350,7 @@ export function createCaliper(build: Build) {
 	};
 
 	// The casting is cut finer than the upright is: its housings are round, and their chamfers small.
+	// Its shadow is cut as the upright is.
 	const cast = sculpt(
 		'caliper body',
 		scene,
@@ -357,7 +358,8 @@ export function createCaliper(build: Build) {
 		[-0.12, 0.092, MIDDLE - CROWN - 0.006],
 		[0.12, 0.232, MIDDLE + CROWN + 0.006],
 		quality.sculptCell * 0.6,
-		PEEL_TILE
+		PEEL_TILE,
+		quality.sculptCell
 	);
 	cast.material = material(scene, 'caliper paint', {
 		colour: PAINT.toLinearSpace(true).asArray(),
@@ -546,7 +548,8 @@ export function createCaliper(build: Build) {
 		[-0.105, 0.11, plateFront - 0.001],
 		[0.105, PIN_UP + EYE + 0.002, plateBack + 0.001],
 		quality.sculptCell * 0.3,
-		PEEL_TILE
+		PEEL_TILE,
+		quality.sculptCell
 	);
 	plate.material = material(scene, 'pad plate', { colour: PLATE_COLOUR, metallic: 1, roughness: 0.5, normal: peel });
 	// A shim of stainless sheet lies between the plate and the pistons, to keep the pad from squealing.

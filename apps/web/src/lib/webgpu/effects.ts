@@ -9,23 +9,24 @@ import { WebGPUCacheRenderPipeline } from '@babylonjs/core/Engines/WebGPU/webgpu
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { ShadowGenerator } from '@babylonjs/core/Lights/Shadows/shadowGenerator.js';
 import '@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent.js';
+import { EffectRenderer, EffectWrapper } from '@babylonjs/core/Materials/effectRenderer.js';
 import { ImageProcessingConfiguration } from '@babylonjs/core/Materials/imageProcessingConfiguration.js';
 import { Material } from '@babylonjs/core/Materials/material.js';
+import { ShaderLanguage } from '@babylonjs/core/Materials/shaderLanguage.js';
 import { RenderTargetTexture } from '@babylonjs/core/Materials/Textures/renderTargetTexture.js';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { DefaultRenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline.js';
 import { SSAO2RenderingPipeline } from '@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/ssao2RenderingPipeline.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { shadeSoftboxes } from './materials.ts';
+// What draws a picture across the whole of a target is put there by this.
+import '@babylonjs/core/ShadersWGSL/postprocess.vertex.js';
+import { shadowShape } from './geometry.ts';
+import { BLOCKS, FADING, lampLit, shadeSoftboxes, TILE, TILES } from './materials.ts';
 import type { Quality } from './quality.ts';
 
-/**
- * The size of the shadow map of a lamp that gives no light, at most. Its shadow's edge is three
- * texels wide (see materials.ts): a softbox is broad, and leaves a soft shadow. On a subject a
- * metre across that is 2 to 3 cm, about the edge of a spoke's shadow on what is just behind it.
- */
-const SOFTBOX_MAP = 128;
 /** How far a shadow's casters are set back from their lamp, in metres, so that none shades itself. */
 const SET_BACK = 0.0027;
 /**
@@ -39,28 +40,29 @@ const SOFTENING = 0.043;
  * many parts there are. A lamp that draws the parts themselves draws each in turn, and a subject
  * of two hundred parts then costs a frame in which a part moves more than the frame has.
  *
- * The mesh holds each caster's shape as the caster holds it, and with every corner the number of
- * the caster it came from. It keeps where each caster stands in the scene, and the GPU puts each
+ * The mesh holds the shape each caster casts its shadow as (see `shadowShape` in geometry.ts), and
+ * with every corner the number of the caster it came from. It keeps where each caster stands in the scene, and the GPU puts each
  * corner where its caster stands. `follow` takes the casters' places again, after any has moved.
  *
  * No camera draws the mesh, and only its back faces are left out of a shadow, as a part's are
  * for as long as no caster is mirrored or shows both its sides.
  */
 export function mergeCasters(scene: Scene, casters: AbstractMesh[]) {
+	const shapes = casters.map(shadowShape);
 	let [corners, points] = [0, 0];
-	for (const caster of casters) {
-		corners += caster.getTotalVertices();
-		points += caster.getTotalIndices();
+	for (const shape of shapes) {
+		corners += shape.positions.length / 3;
+		points += shape.indices.length;
 	}
 	const positions = new Float32Array(corners * 3);
 	const numbers = new Float32Array(corners);
 	const indices = new Uint32Array(points);
 	[corners, points] = [0, 0];
-	for (const [number, caster] of casters.entries()) {
-		positions.set(caster.getVerticesData(VertexBuffer.PositionKind) ?? [], corners * 3);
-		numbers.fill(number, corners, corners + caster.getTotalVertices());
-		for (const index of caster.getIndices() ?? []) indices[points++] = corners + index;
-		corners += caster.getTotalVertices();
+	for (const [number, shape] of shapes.entries()) {
+		positions.set(shape.positions, corners * 3);
+		numbers.fill(number, corners, corners + shape.positions.length / 3);
+		for (const index of shape.indices) indices[points++] = corners + index;
+		corners += shape.positions.length / 3;
 	}
 
 	const mesh = new Mesh('casters', scene);
@@ -91,17 +93,177 @@ export function mergeCasters(scene: Scene, casters: AbstractMesh[]) {
 }
 
 /**
+ * Fits each lamp's frustum round `casters` where they stand, and holds it there. A lamp's shadows
+ * reach as far as its frustum. A lamp left to fit its own does so in every frame, and whatever a
+ * shadow falls on is then sent to the GPU again in every frame a caster moves in. So a scene calls
+ * this before it makes its effects, and again when its casters have come to stand somewhere else.
+ * How far along its ray a lamp's shadows are kept (`shadowMinZ` and `shadowMaxZ`) is the scene's
+ * to set first.
+ */
+export function fitLamps(lamps: DirectionalLight[], casters: AbstractMesh[]) {
+	for (const caster of casters) caster.computeWorldMatrix(true);
+	const fitted = new Matrix();
+	for (const lamp of lamps) {
+		// The lamp looks along its shadows, as the generator of them has it look.
+		const view = Matrix.LookAtLH(lamp.position, lamp.position.add(lamp.getShadowDirection().normalizeToNew()), Vector3.Up());
+		lamp.autoUpdateExtends = true;
+		lamp.setShadowProjectionMatrix(fitted, view, casters);
+		lamp.autoUpdateExtends = false;
+		// A shadow's edge is as soft as a share of its lamp's frustum is wide (see `createEffects`).
+		// The frustum is made as tall as it is wide, so that the edge is as soft one way as the other.
+		const half = Math.max(lamp.orthoRight - lamp.orthoLeft, lamp.orthoTop - lamp.orthoBottom) / 2;
+		const [across, up] = [(lamp.orthoLeft + lamp.orthoRight) / 2, (lamp.orthoBottom + lamp.orthoTop) / 2];
+		[lamp.orthoLeft, lamp.orthoRight] = [across - half, across + half];
+		[lamp.orthoBottom, lamp.orthoTop] = [up - half, up + half];
+	}
+}
+
+/**
+ * Has the shaders of every mesh in the scene made, a mesh at a time, before the scene is first
+ * drawn. `compiled` is told how much of that is over, from 0 to 1.
+ *
+ * A mesh's shaders are made when it is first asked whether it is ready, and the browser's GPU
+ * process reads them before it does anything else, the drawing of the page included. A scene that
+ * is drawn asks every mesh at once, which stops whatever the page shows meanwhile for a fifth of a
+ * second at a time. So the meshes are asked here, one by one. After each that has new shaders,
+ * this waits for a frame, which the browser gives when that process has drawn the page again. The
+ * page then writes no faster than the process reads, and is drawn between one mesh's shaders and
+ * the next's.
+ *
+ * No mesh has shaders made until the table Babylon reads reflections from is ready, which it says
+ * of itself and gives no sign of. And the shaders made are the ones the meshes are drawn with only
+ * once the scene has set up the pass that ambient occlusion reads, as it does before it asks. So a
+ * scene makes its effects (`createEffects`) before it calls this.
+ */
+export async function compileShaders(scene: Scene, compiled?: (done: number) => void) {
+	while (!scene.environmentBRDFTexture.isReady()) await new Promise((later) => setTimeout(later, 16));
+	scene.prePassRenderer?.update();
+	const made = new Set<unknown>();
+	for (const [index, mesh] of scene.meshes.entries()) {
+		mesh.isReady(true);
+		const effect = mesh.subMeshes?.[0]?.effect;
+		if (!effect || made.has(effect)) continue;
+		made.add(effect);
+		compiled?.(index / scene.meshes.length);
+		await new Promise((shown) => effect.executeWhenCompiled(() => requestAnimationFrame(shown)));
+	}
+	await scene.whenReadyAsync();
+}
+
+/**
+ * Keeps every lamp's shadows in one picture, a tile each in the lamps' order, as a soft shadow is
+ * worked out from them (see `SoftboxShadows` in materials.ts). A lamp's map says how far from the
+ * lamp the nearest thing is, texel by texel. A softbox is broad, and what it leaves in shade is
+ * what hides part of it: a share of a patch of the map, the wider the further the two are apart.
+ * So the picture has every smaller copy of itself, and a patch of any width is read at a few
+ * points, each from the copy whose texels are as far apart as the points are. A tile takes sixteen
+ * points of each of its texels from a map that is larger than it.
+ *
+ * A patch takes in more than a surface and what hides it. A disc is drilled through, and a lamp
+ * sees past every edge to what is far behind, or to nothing. A mean of distances would be drawn
+ * out by those, by more than what hides the surface draws it in. So a tile keeps not a distance
+ * but what falls off with it, e to the power of `FADING` times it and less: what is far behind
+ * a surface then counts for next to nothing in a mean, however far it is.
+ *
+ * A smaller copy blends what hides a point with what does not, and can't say how far off the
+ * first is. So the tile after the last lamp's holds a coarse copy of every tile, laid out as the
+ * tiles are: the least distance in each of `BLOCKS` blocks across the tile, from up to 32 points
+ * across the block.
+ *
+ * The picture is drawn again in a frame in which any of the maps was. `dispose` frees it.
+ */
+function tileShadows(scene: Scene, shadows: ShadowGenerator[]) {
+	const engine = scene.getEngine();
+	const tiles = new RenderTargetTexture(
+		'shadow tiles',
+		{ width: TILES.across * TILE, height: TILES.down * TILE },
+		scene,
+		{
+			generateMipMaps: true,
+			generateDepthBuffer: false,
+			type: Constants.TEXTURETYPE_FLOAT,
+			format: Constants.TEXTUREFORMAT_R,
+			samplingMode: Texture.TRILINEAR_SAMPLINGMODE
+		}
+	);
+	tiles.wrapU = tiles.wrapV = Texture.CLAMP_ADDRESSMODE;
+	// A softbox is seldom as wide as it is tall, and neither is the patch of its tile that is read.
+	tiles.anisotropicFilteringLevel = 16;
+
+	const maps = shadows.map((_, lamp) => `map${lamp}`);
+	const tiling = new EffectWrapper({
+		engine,
+		name: 'shadow tiles',
+		fragmentShader: `
+${maps.map((map) => `var ${map}: texture_depth_2d;`).join('\n')}
+fn mean(map: texture_depth_2d,within: vec2f)->f32 {
+let scale=f32(textureDimensions(map).x)/${TILE}.;
+var sum=0.;
+for (var point=0;point<16;point++) {
+sum+=exp(-${FADING}.*textureLoad(map,vec2i((within+(vec2f(f32(point%4),f32(point/4))+0.5)/4.)*scale),0));
+}
+return sum/16.;
+}
+fn least(map: texture_depth_2d,block: vec2i)->f32 {
+let scale=f32(textureDimensions(map).x)/${BLOCKS}.;
+let points=i32(ceil(min(scale,32.)));
+var kept=1.;
+for (var point=0;point<points*points;point++) {
+kept=min(kept,textureLoad(map,vec2i((vec2f(block)+(vec2f(f32(point%points),f32(point/points))+0.5)/f32(points))*scale),0));
+}
+return kept;
+}
+@fragment
+fn main(input: FragmentInputs)->FragmentOutputs {
+let texel=vec2i(fragmentInputs.position.xy);
+let within=texel%vec2i(${TILE});
+let tile=texel.x/${TILE}+${TILES.across}*(texel.y/${TILE});
+let copy=select(-1,within.x/${BLOCKS}+${TILES.across}*(within.y/${BLOCKS}),tile==${maps.length} && within.x<${TILES.across * BLOCKS});
+var kept=0.;
+${maps.map((map, lamp) => `if (tile==${lamp}) {kept=mean(${map},vec2f(within));}\nif (copy==${lamp}) {kept=least(${map},within%vec2i(${BLOCKS}));}`).join('\n')}
+fragmentOutputs.color=vec4f(kept,0.,0.,1.);
+}`,
+		samplerNames: maps,
+		shaderLanguage: ShaderLanguage.WGSL
+	});
+	tiling.onApplyObservable.add(() => {
+		for (const [lamp, map] of maps.entries()) tiling.effect.setDepthStencilTexture(map, shadows[lamp].getShadowMap());
+	});
+
+	let stale = true;
+	for (const shadow of shadows) shadow.getShadowMap()?.onAfterUnbindObservable.add(() => (stale = true));
+	const renderer = new EffectRenderer(engine);
+	const drawn = scene.onAfterRenderTargetsRenderObservable.add(() => {
+		if (!stale || !tiling.effect.isReady()) return;
+		stale = false;
+		renderer.render(tiling, tiles);
+	});
+
+	return {
+		tiles,
+		dispose() {
+			scene.onAfterRenderTargetsRenderObservable.remove(drawn);
+			renderer.dispose();
+			tiling.dispose();
+			tiles.dispose();
+		}
+	};
+}
+
+/**
  * Builds everything between the scene's geometry and the screen, at one level of quality: the
  * lamps' shadows, ambient occlusion, bloom, tone mapping and edge smoothing.
  * Distances are in metres, for a subject about a metre across: `parts` is every mesh of it, and
  * `casters` is those of them with a shadow to cast, as one mesh (see `mergeCasters`). It stands
  * still under its lamps, the first of which is the key, so their shadows are drawn once and kept.
  * The lamps are one to a softbox of the room, in the softboxes' order, and one that gives no light
- * is there for its shadow alone (see `shadeSoftboxes`).
+ * is there for its shadow alone: what mirrors a softbox is in shade where the softbox is hidden
+ * (see `tileShadows`).
  * When it has moved, `redrawShadows` draws them once more. What a lamp's shadows reach is the
- * scene's to say: it fits each lamp's frustum before it calls this, since a lamp left to fit its
- * own round the casters does so again in every frame. A frustum the scene fits again is taken up
- * when the shadows are next redrawn, and they are as soft in it as they were.
+ * scene's to say: it fits each lamp's frustum (`fitLamps`) before it calls this, since a lamp left
+ * to fit its own round the casters does so again in every frame. A frustum the scene fits again shades
+ * the parts at once, from shadows drawn in the old one, so the scene has them redrawn before its
+ * next frame. They are as soft in the new one as they were.
  *
  * The scene is drawn in linear light into half-float targets and stays that way until the last
  * step maps it to the display, so a highlight many times brighter than white survives to bloom.
@@ -124,6 +286,19 @@ export function createEffects(
 ) {
 	const samples = quality.multisampling ? 4 : 1;
 
+	// A softbox's shade is worked out from distances that a GPU must blend at their full precision
+	// (see `tileShadows`). One that can't is given the shadows of the lamps that light, and no more.
+	const shading = scene.getEngine().getCaps().textureFloatLinearFiltering;
+	if (!shading) lamps = lamps.filter((lamp) => lamp.intensity > 0);
+
+	// A lamp puts no light on bare metal (see `lampLit` in materials.ts), so it is not told of a part
+	// made of it. Such a part's shader then has no lamp to work out, and no shadow to read and throw
+	// away: on a subject that is mostly metal, that is most of what its lamps' shadows cost.
+	const mirrors = parts.filter((part) => !lampLit(part.material));
+	for (const lamp of lamps) {
+		if (lamp.intensity > 0) lamp.excludedMeshes = [...new Set([...lamp.excludedMeshes, ...mirrors])];
+	}
+
 	casters.follow();
 	const shadows = lamps.map((lamp, index) => {
 		// A shadow that hardens where its caster touches the ground costs several times a plain
@@ -131,13 +306,13 @@ export function createEffects(
 		// touch the ground. It reads its map many times a pixel, far apart, and on a map larger
 		// than 2048 those reads cost four times as much and show nothing more.
 		const hardening = quality.contactHardening && index === 0;
-		// A lamp that gives no light shades only what mirrors its softbox (see materials.ts), from a
-		// small map. And no part is lit by it, so that no part's shader has it to work out: a lamp
+		// A lamp that gives no light shades only what mirrors its softbox, from a map no larger than
+		// its tile. And no part is lit by it, so that no part's shader has it to work out: a lamp
 		// lights only the meshes it is told to, once it is told of any, and this one is told of a
 		// mesh no camera draws.
 		const unlit = lamp.intensity === 0;
 		if (unlit) lamp.includedOnlyMeshes = [casters.mesh];
-		const size = unlit ? SOFTBOX_MAP : hardening ? 2048 : Infinity;
+		const size = unlit ? TILE : hardening ? 2048 : Infinity;
 		// Both kinds of shadow read the depths a lamp's map keeps, and nothing of its colours. A map
 		// has them all the same, in one channel or in four, and one is a quarter of the memory.
 		const shadow = new ShadowGenerator(
@@ -167,7 +342,8 @@ export function createEffects(
 			shadow.contactHardeningLightSizeUVRatio = (SOFTENING * deep) / wide;
 		});
 	measure();
-	shadeSoftboxes(scene, shadows);
+	const tiled = shading ? tileShadows(scene, shadows) : undefined;
+	if (tiled) shadeSoftboxes(scene, { tiles: tiled.tiles, shadows });
 
 	// The pipelines run in the order they are made, and each reads what the one before drew.
 	const pipelines: { dispose(): void }[] = [];
@@ -183,12 +359,14 @@ export function createEffects(
 		);
 		occlusion.samples = quality.occlusionSamples;
 		occlusion.textureSamples = samples;
-		// Set to the size of a bolt head, so that a part darkens the seat it stands on and reads as a
-		// part of its own. `epsilon` is how far behind its neighbour a point must lie to be shaded, and
-		// the 2 cm it starts at would pass over every seat on the wheel.
-		occlusion.radius = 0.02;
+		// Set to reach 5 cm, so that a part darkens the seat it stands on, and what stands just clear
+		// of another darkens it too, as a spoke does the disc behind it: a softbox's shade passes over
+		// what is that near (see `SoftboxShadows` in materials.ts). `epsilon` is how far behind its
+		// neighbour a point must lie to be shaded, and the 2 cm it starts at would pass over every seat
+		// on the wheel.
+		occlusion.radius = 0.05;
 		occlusion.epsilon = 0.001;
-		occlusion.totalStrength = 3.5;
+		occlusion.totalStrength = 2.2;
 		occlusion.maxZ = 20;
 		occlusion.minZAspect = 0.5;
 		occlusion.expensiveBlur = true;
@@ -204,15 +382,12 @@ export function createEffects(
 	image.bloomEnabled = quality.bloom;
 	// Bare metal that mirrors a softbox is several times white, and white is where it should end. The
 	// glow is for what is brighter still: the glint off a polished edge.
-	image.bloomThreshold = 4;
+	image.bloomThreshold = 2.5;
 	image.bloomWeight = 0.25;
 	image.bloomKernel = 96;
 	image.bloomScale = 0.5;
 	// Khronos PBR Neutral: made for products, it keeps a paint's hue and saturation where a
 	// filmic curve would wash them out.
-	// The softboxes are set for what mirrors them. What only scatters their light, as rubber does,
-	// is dim beside that, and the picture is exposed a little for it.
-	image.imageProcessing.exposure = 1.2;
 	image.imageProcessing.toneMappingEnabled = true;
 	image.imageProcessing.toneMappingType = ImageProcessingConfiguration.TONEMAPPING_KHR_PBR_NEUTRAL;
 	// A dark gradient shows the steps between a display's levels. Noise finer than a step hides them.
@@ -281,6 +456,7 @@ export function createEffects(
 			offstage.dispose();
 			for (const pipeline of pipelines) pipeline.dispose();
 			shadeSoftboxes(scene);
+			tiled?.dispose();
 			for (const shadow of shadows) shadow.dispose();
 			scene.resetDrawCache();
 		},

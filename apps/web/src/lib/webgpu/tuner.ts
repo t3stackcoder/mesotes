@@ -1,10 +1,23 @@
 import { WebGPUCacheRenderPipeline } from '@babylonjs/core/Engines/WebGPU/webgpuCacheRenderPipeline.js';
 import type { WebGPUEngine } from '@babylonjs/core/Engines/webgpuEngine.js';
 import type { Hardware } from './hardware.ts';
-import type { Tier } from './quality.ts';
+import { TIERS, type Tier } from './quality.ts';
 
 /** A tier, and the fraction of the display's pixels it is drawn at along each axis. */
 export type Level = { tier: Tier; scale: number };
+
+/**
+ * The level an address asks for, as `?level=ultra@1.5` does in its `search`: a tier, and the
+ * resolution as a fraction of the display's, to at most twice it. A scene that is built at that
+ * tier and gives the level to `autoTune` to pin is held there, so that a picture or a timing can
+ * be made again at the same level. An address that asks for none, or for one there isn't, gives
+ * none, and the level is the tuner's to find.
+ */
+export function pinnedLevel(search: string): Level | undefined {
+	const asked = new URLSearchParams(search).get('level')?.split('@') ?? [];
+	const [tier, scale] = [asked[0] as Tier, Number(asked[1])];
+	return asked.length === 2 && TIERS.includes(tier) && scale > 0 && scale <= 2 ? { tier, scale } : undefined;
+}
 
 /** One second of frames, as the tuner measured it. Times are in milliseconds. */
 export type Reading = {

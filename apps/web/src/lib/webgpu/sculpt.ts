@@ -1,5 +1,5 @@
 import type { Scene } from '@babylonjs/core/scene.js';
-import { CREASE, meshFrom } from './geometry.ts';
+import { castAs, CREASE, meshFrom } from './geometry.ts';
 
 /**
  * A solid, given as the distance in metres from a point to its surface: negative inside. Shapes
@@ -53,10 +53,33 @@ export const chamfer = (a: number, b: number, size: number) =>
  * `tile` gives the part texture coordinates, for a finish that runs no one way, as paint doesn't.
  * They are laid over it as over a box, `tile` metres to a repeat: each triangle takes them from the
  * two axes it lies most nearly along.
+ *
+ * A part cut finer than a lamp's map can show casts its shadow as the same solid cut from cubes of
+ * `shadowCell`, where those are the larger (see `castAs` in geometry.ts). Its flat faces and its
+ * sharp edges are where the part's own are, so the shadow is the part's. `shadowCell` must be
+ * less than the solid is thick.
  */
 export function sculpt(
 	name: string,
 	scene: Scene,
+	solid: Solid,
+	min: [x: number, y: number, z: number],
+	max: [x: number, y: number, z: number],
+	cell: number,
+	tile?: number,
+	shadowCell = cell
+) {
+	const { positions, normals, uvs, indices } = surfaceOf(solid, min, max, cell, tile);
+	const mesh = meshFrom(name, scene, positions, normals, uvs, indices);
+	if (shadowCell > cell) {
+		const coarse = surfaceOf(solid, min, max, shadowCell);
+		castAs(mesh, coarse.positions, coarse.normals, coarse.indices);
+	}
+	return mesh;
+}
+
+/** The surface of a solid as triangles, which `meshFrom` takes (see `sculpt`). */
+function surfaceOf(
 	solid: Solid,
 	min: [x: number, y: number, z: number],
 	max: [x: number, y: number, z: number],
@@ -369,5 +392,5 @@ export function sculpt(
 			indices.push(around[group + 6 + side]);
 		}
 	}
-	return meshFrom(name, scene, positions, normals, uvs, indices);
+	return { positions, normals, uvs, indices };
 }

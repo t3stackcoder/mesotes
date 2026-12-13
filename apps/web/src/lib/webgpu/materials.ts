@@ -11,36 +11,59 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import type { UniformBuffer } from '@babylonjs/core/Materials/uniformBuffer.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js';
-import { Logger } from '@babylonjs/core/Misc/logger.js';
 import { RegisterClass } from '@babylonjs/core/Misc/typeStore.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { LAMPS, ROOM, SOFTBOXES } from './environment.ts';
+import { ROOM, SOFTBOXES } from './environment.ts';
 import { prune } from './shaders.ts';
 import { dataTexture, type carbonWeave } from './textures.ts';
 
 /** A list of numbers as WGSL writes them, each with its decimal point. */
 const numbers = (list: number[]) => list.map((each) => each.toFixed(5)).join(',');
 /** The softboxes' `values`, as a WGSL array of vectors with `size` parts each. */
-const vectors = (size: 2 | 3, values: (softbox: (typeof SOFTBOXES)[number]) => number[]) =>
-	`array<vec${size}f,${SOFTBOXES.length}>(${SOFTBOXES.map((softbox) => `vec${size}f(${numbers(values(softbox))})`).join(',')})`;
+const vectors = (size: 2 | 3, values: (softbox: (typeof SOFTBOXES)[number], index: number) => number[]) =>
+	`array<vec${size}f,${SOFTBOXES.length}>(${SOFTBOXES.map((softbox, index) => `vec${size}f(${numbers(values(softbox, index))})`).join(',')})`;
 
-/** Where Babylon's shader ends a lamp's part of the light, as a pattern, and what `SoftboxShadows` puts after it. */
-const [LAMP_ENDS, LAMP_ENDED] = ['aggShadow\\+=shadow;numLights\\+=1\\.0;', 'softboxAt(preInfo.L)'];
-/** Whether it has been said that a shader has lamps and no place where one's part ends. */
-let warned = false;
-
-/** The softboxes that have no lamp to light the scene by, as their places in `SOFTBOXES`. */
-const SHADE_ONLY = SOFTBOXES.map((_, softbox) => softbox).slice(LAMPS);
-/** A scene's shadows of what hides each softbox, in the softboxes' order. */
-const softboxShadows = new WeakMap<Scene, ShadowGenerator[]>();
 /**
- * Has a scene's surfaces darken where a softbox they mirror is hidden (see `SoftboxShadows`).
- * `shadows` are those of a lamp where each softbox stands, in the softboxes' order. With none,
- * nothing hides a softbox again.
+ * How far from a surface, in metres, what hides a softbox from it still shades it. A softbox is
+ * broad, so what hides a share of it nearby hides less and less of it from further off, and the
+ * shade thins out to nothing by here.
  */
-export function shadeSoftboxes(scene: Scene, shadows?: ShadowGenerator[]) {
-	if (shadows) softboxShadows.set(scene, shadows);
-	else softboxShadows.delete(scene);
+const REACH = 0.35;
+/**
+ * How many texels each way a lamp's shadows are kept at for what mirrors the lamp's softbox, as a
+ * tile of one picture (see `tileShadows` in effects.ts).
+ */
+export const TILE = 256;
+/**
+ * How many tiles there are across the picture of them, and down it: one to a softbox, and one
+ * after the last for the tiles' coarse copies.
+ */
+export const TILES = { across: 4, down: Math.ceil((SOFTBOXES.length + 1) / 4) };
+/** How many blocks across a tile the least distance from its lamp is kept for. */
+export const BLOCKS = 20;
+/**
+ * The widest patch of a tile that is read, as a share of the tile from the patch's middle to its
+ * edge: two blocks, which is as far as the blocks about a point are looked at.
+ */
+const WIDEST = 2 / BLOCKS;
+/**
+ * How fast what a tile keeps falls off with distance from its lamp: by e times in one part in
+ * this many of the lamp's depth.
+ */
+export const FADING = 20;
+/**
+ * The shadows of a scene's lamps, one to a softbox in the softboxes' order, and one picture of
+ * them all: a tile each, in rows.
+ */
+type Shade = { tiles: BaseTexture; shadows: ShadowGenerator[] };
+const softboxShade = new WeakMap<Scene, Shade>();
+/**
+ * Has a scene's surfaces darken where a softbox they mirror is hidden (see `SoftboxShadows`). With
+ * no `shade`, nothing hides a softbox again.
+ */
+export function shadeSoftboxes(scene: Scene, shade?: Shade) {
+	if (shade) softboxShade.set(scene, shade);
+	else softboxShade.delete(scene);
 	scene.markAllMaterialsAsDirty(Constants.MATERIAL_AllDirtyFlag);
 }
 
@@ -48,25 +71,32 @@ export function shadeSoftboxes(scene: Scene, shadows?: ShadowGenerator[]) {
  * Lets what hides a softbox from a surface darken the surface. Lacquer and bare metal are lit by
  * the room alone (see `material`), which Babylon mirrors in them as if nothing stood between: a
  * spoke casts nothing on the disc behind it, and every part looks laid on the one beneath. A lamp
- * stands where each softbox is, so a lamp's shadow at a point says whether the point sees that
+ * stands where each softbox is, so a lamp's shadow map says what stands between a point and that
  * softbox (see `shadeSoftboxes`). A surface's reflection of the room is dimmed here by as much of
- * it as comes from the softboxes that are hidden.
+ * it as comes from the softboxes that are hidden, and by how much of each is.
  *
  * A reflection is spread about the way a mirror would send it, by more the rougher the surface,
  * and takes light from each softbox by how much of that spread the softbox fills. The rest of it
  * is the unlit room's, which nothing hides.
  *
- * The first `LAMPS` softboxes' lamps light the scene, and Babylon reads their shadows for that.
- * Those are taken where Babylon has just added each to the lamps' sum, the one place in the shader
- * where each lamp's own shadow is still known, and nothing more is read from their maps. That
- * place is found by its text, so a Babylon that words it differently leaves those two shadows
- * out. `material` says so when it does. The other softboxes' lamps give no light, and Babylon
- * leaves them out of its shaders, where each would cost what a lamp that lights does. Their
- * shadows are read here, each from its lamp's map.
+ * A softbox is not a point. What stands a little way in front of a surface hides all of the
+ * softbox from a patch the shape of itself, with an edge. From further off it hides only a share
+ * of the softbox, from a wider patch, and from `REACH` it hides nothing to speak of. So a softbox's
+ * shade is read in two steps. The first asks how far in front of the point whatever hides the
+ * softbox is, taken over the widest patch of the lamp's map that is read. The second asks how much
+ * of a patch as wide as the softbox is, seen from that far, is nearer the lamp than the point is:
+ * that share of the softbox is hidden. The first step reads the least distances the lamps' tiles
+ * are kept with, in the sixteen blocks about the point, and the second reads the tile once, which
+ * keeps a patch of any width as texels that wide (see `tileShadows` in effects.ts).
  */
 class SoftboxShadows extends MaterialPluginBase {
-	/** Each unlit softbox's lamp's view of the scene, as its map has it. */
-	private readonly views = new Float32Array(16 * SHADE_ONLY.length);
+	/** Each softbox's lamp's view of the scene, as its map has it. */
+	private readonly views = new Float32Array(16 * SOFTBOXES.length);
+	/**
+	 * How much of each lamp's tile a metre is, across it and up it, and how much of the lamp's
+	 * depth: four numbers to a lamp, the last unused.
+	 */
+	private readonly scales = new Float32Array(4 * SOFTBOXES.length);
 
 	constructor(material: Material) {
 		// The define keeps this shader apart from one with the same defines and none of this code.
@@ -84,71 +114,108 @@ class SoftboxShadows extends MaterialPluginBase {
 	}
 
 	override prepareDefines(defines: MaterialDefines, scene: Scene) {
-		defines.SOFTBOXSHADOWS = softboxShadows.has(scene);
+		defines.SOFTBOXSHADOWS = softboxShade.has(scene);
 	}
 
 	override getSamplers(samplers: string[]) {
-		samplers.push(...SHADE_ONLY.map((softbox) => `softboxMap${softbox}`));
+		samplers.push('softboxTiles');
 	}
 
 	override getUniforms() {
-		return { ubo: [{ name: 'softboxViews', size: 16, type: 'mat4', arraySize: SHADE_ONLY.length }] };
+		return {
+			ubo: [
+				{ name: 'softboxViews', size: 16, type: 'mat4', arraySize: SOFTBOXES.length },
+				{ name: 'softboxScales', size: 4, type: 'vec4', arraySize: SOFTBOXES.length }
+			]
+		};
 	}
 
 	override bindForSubMesh(uniforms: UniformBuffer, scene: Scene, _engine: AbstractEngine, subMesh: SubMesh) {
-		const shadows = softboxShadows.get(scene);
-		if (!shadows || !subMesh.effect) return;
-		for (const [place, softbox] of SHADE_ONLY.entries()) {
-			shadows[softbox].getTransformMatrix().copyToArray(this.views, 16 * place);
-			subMesh.effect.setDepthStencilTexture(`softboxMap${softbox}`, shadows[softbox].getShadowMapForRendering());
+		const shade = softboxShade.get(scene);
+		if (!shade || !subMesh.effect) return;
+		for (const [softbox, shadow] of shade.shadows.entries()) {
+			const view = shadow.getTransformMatrix();
+			view.copyToArray(this.views, 16 * softbox);
+			// A view takes a metre to two shares of its width, from -1 to 1, and a tile is one wide.
+			this.scales[4 * softbox] = 0.5 * Math.hypot(view.m[0], view.m[4], view.m[8]);
+			this.scales[4 * softbox + 1] = 0.5 * Math.hypot(view.m[1], view.m[5], view.m[9]);
+			this.scales[4 * softbox + 2] = Math.hypot(view.m[2], view.m[6], view.m[10]);
 		}
 		uniforms.updateMatrices('softboxViews', this.views);
+		uniforms.updateFloatArray('softboxScales', this.scales);
+		subMesh.effect.setTexture('softboxTiles', shade.tiles);
 	}
 
 	override getCustomCode(shaderType: string) {
 		if (shaderType !== 'fragment') return null;
 		const count = SOFTBOXES.length;
 		return {
-			// A softbox is hidden from a point where the point is further from the softbox's lamp than
-			// what the lamp's map has there. A softbox is broad, and so is the edge of what it leaves in
-			// shade: the map is read over three texels each way, most heavily at the point, in four
-			// reads that are each the GPU's blend of four. Over that width a surface that slopes from
-			// the lamp comes nearer to it and goes further, so each read asks for the surface's own
-			// depth where it is made, and half a texel's less: a texel holds one depth for its whole width.
+			// `softboxSeen` is how much of a softbox a point sees, from 0 to 1. Distances from the
+			// softbox's lamp are shares of the lamp's depth, and places in its tile shares of the tile:
+			// `perMetre` is how much of each a metre is.
+			// The point's surface is taken to be flat, so `slope` is how its distance from the lamp
+			// grows across the tile, and what is read to one side of the point is set against the
+			// surface there.
+			//
+			// The sixteen blocks about the point are read four at a time, in the order a GPU gathers
+			// them: `aside` and `above` are how far to the side each column and row of them is, as
+			// shares of the widest patch. A block counts for less the further off it is, down to
+			// nothing where that patch ends: so nothing comes or goes at once as the point moves. A
+			// block's least distance is nearer than a sloping surface is at the block's middle, by as
+			// much as `lift`, so what stands nearer the surface than that is passed over: ambient
+			// occlusion shades what is that near (see effects.ts). A map keeps a surface a little
+			// further from its lamp than it is (see effects.ts), so a surface that faces its lamp is
+			// nearer than the map has it, and is not in its own shade.
+			//
+			// A patch whose mean is that of the surface hides nothing, and one whose mean is that of
+			// what hides the softbox, as far off as the blocks have it, hides the softbox whole:
+			// between the two, the share of the patch that is nearer than the surface is hidden. The
+			// mean of a sloping surface is more than what the tile keeps at its middle, by `flat`.
 			CUSTOM_FRAGMENT_DEFINITIONS: `
 #ifdef SOFTBOXSHADOWS
-${SHADE_ONLY.map((softbox) => `var softboxMap${softbox}Sampler: sampler_comparison;var softboxMap${softbox}: texture_depth_2d;`).join('\n')}
+var softboxTilesSampler: sampler;var softboxTiles: texture_2d<f32>;
 const softboxToward=${vectors(3, ({ toward }) => toward)};
 const softboxRight=${vectors(3, ({ right }) => right)};
 const softboxUp=${vectors(3, ({ up }) => up)};
 const softboxSize=${vectors(2, ({ width, height }) => [width, height])};
 const softboxLight=array<f32,${count}>(${numbers(SOFTBOXES.map(({ radiance }) => (radiance[0] + radiance[1] + radiance[2]) / 3))});
-fn softboxAt(toward: vec3f)->i32 {
-for (var softbox=0;softbox<${count};softbox++) {if (dot(toward,softboxToward[softbox])>0.9995) {return softbox;}}
-return -1;
-}
-fn softboxShadow(map: texture_depth_2d,compare: sampler_comparison,view: mat4x4f,position: vec3f,normal: vec3f)->f32 {
+const softboxTile=${vectors(2, (_, softbox) => [softbox % TILES.across, Math.floor(softbox / TILES.across)])};
+const softboxPicture=vec2f(${numbers([TILES.across * TILE, TILES.down * TILE])});
+const softboxCopies=vec2f(${numbers([(SOFTBOXES.length % TILES.across) * TILE, Math.floor(SOFTBOXES.length / TILES.across) * TILE])});
+fn softboxSeen(softbox: i32,view: mat4x4f,perMetre: vec3f,position: vec3f,normal: vec3f)->f32 {
 let clip=view*vec4f(position,1.);
-let size=vec2f(textureDimensions(map));
-let texels=(0.5*clip.xy+vec2f(0.5))*size;
-if (clip.z<0. || clip.z>1. || any(texels<vec2f(0.)) || any(texels>size)) {return 1.;}
-let rows=transpose(mat3x3f(view[0].xyz,view[1].xyz,view[2].xyz));
-let scale=vec3f(length(rows[0]),length(rows[1]),length(rows[2]));
-let facing=(view*vec4f(normal,0.)).xyz/scale;
-let slope=-2.*scale.z*facing.xy/(min(facing.z,-0.2)*scale.xy*size);
-let depth=clip.z-0.5*(abs(slope.x)+abs(slope.y));
-let part=fract(texels+vec2f(0.5));
-let corner=texels-part;
-let weightAcross=vec2f(3.-2.*part.x,1.+2.*part.x);
-let weightUp=vec2f(3.-2.*part.y,1.+2.*part.y);
-let stepAcross=vec2f((2.-part.x)/weightAcross.x-1.,part.x/weightAcross.y+1.);
-let stepUp=vec2f((2.-part.y)/weightUp.x-1.,part.y/weightUp.y+1.);
-var lit=0.;
-for (var up=0;up<2;up++) {for (var across=0;across<2;across++) {
-let tap=vec2f(stepAcross[across],stepUp[up]);
-lit+=weightAcross[across]*weightUp[up]*textureSampleCompareLevel(map,compare,(corner+tap)/size,depth+dot(tap-part,slope));
-}}
-return lit/16.;
+let middle=0.5*clip.xy+vec2f(0.5);
+if (clip.z<=0. || clip.z>=1. || any(middle<vec2f(0.)) || any(middle>vec2f(1.))) {return 1.;}
+let facing=view*vec4f(normal,0.);
+let slope=-0.5*perMetre.z*perMetre.z*facing.xy/(perMetre.xy*perMetre.xy*min(facing.z,-0.2*perMetre.z));
+let size=softboxSize[softbox]*perMetre.xy;
+let wide=min(${numbers([REACH])}*size,vec2f(${numbers([WIDEST])}));
+let lift=(abs(slope.x)+abs(slope.y))*${numbers([0.5 / BLOCKS])};
+let tile=softboxTile[softbox];
+let place=middle*${BLOCKS}.;
+let first=clamp(floor(place-0.5)-1.,vec2f(0.),vec2f(${BLOCKS - 4}.));
+let aside=(first.x+vec4f(0.5,1.5,2.5,3.5)-place.x)*${numbers([1 / BLOCKS])}/wide.x;
+let above=(first.y+vec4f(0.5,1.5,2.5,3.5)-place.y)*${numbers([1 / BLOCKS])}/wide.y;
+let rise=slope*wide;
+var gaps=0.;var hiding=0.;
+for (var corner=0;corner<4;corner++) {
+let four=textureGather(0,softboxTiles,softboxTilesSampler,(softboxCopies+tile*${BLOCKS}.+first+vec2f(f32(1+2*(corner%2)),f32(1+2*(corner/2))))/softboxPicture);
+let right=select(aside.xy,aside.zw,corner%2==1).xyyx;
+let up=select(above.xy,above.zw,corner/2==1).yyxx;
+let counts=max(1.-right*right-up*up,vec4f(0.));
+let nearer=max(clip.z-lift+rise.x*right+rise.y*up-four,vec4f(0.));
+gaps+=dot(counts*nearer,nearer);hiding+=dot(counts,nearer);
+}
+if (hiding<0.0005*perMetre.z) {return 1.;}
+let gap=gaps/(hiding*perMetre.z);
+let narrow=clamp(gap*size,vec2f(${numbers([0.5 / TILE])}),vec2f(${numbers([WIDEST])}));
+let whole=exp(${FADING}.*max(gap,0.004)*perMetre.z)-1.;
+let bend=max(abs(${FADING}.*slope*narrow),vec2f(0.001));
+let flat=bend.x*bend.y/(sinh(bend.x)*sinh(bend.y));
+let at=clamp(middle,narrow,vec2f(1.)-narrow);
+let mean=textureSampleGrad(softboxTiles,softboxTilesSampler,(tile+at)*vec2f(${numbers([1 / TILES.across, 1 / TILES.down])}),vec2f(${numbers([2 / TILES.across])}*narrow.x,0.),vec2f(0.,${numbers([2 / TILES.down])}*narrow.y)).r;
+let hidden=clamp((mean*exp(${FADING}.*(clip.z+dot(slope,at-middle)))*flat-1.)/whole,0.,1.);
+return mix(1.-hidden,1.,smoothstep(${numbers([0.4 * REACH, REACH])},gap));
 }
 fn softboxLights(reflected: vec3f,alpha: f32)->array<f32,${count}> {
 let spread=2.*alpha;
@@ -163,28 +230,17 @@ lights[softbox]=softboxLight[softbox]*share.x*share.y*filled;
 }
 return lights;
 }
-fn softboxesSeen(reflected: vec3f,lights: array<f32,${count}>,shadows: array<f32,${count}>)->f32 {
+fn softboxesSeen(reflected: vec3f,lights: array<f32,${count}>,seen: array<f32,${count}>)->f32 {
 let room=${numbers([ROOM.floor])}+${numbers([ROOM.ceiling])}*max(reflected.y,0.);
-var seen=room;var all=room;
-for (var softbox=0;softbox<${count};softbox++) {all+=lights[softbox];seen+=lights[softbox]*shadows[softbox];}
-return seen/all;
+var lit=room;var all=room;
+for (var softbox=0;softbox<${count};softbox++) {all+=lights[softbox];lit+=lights[softbox]*seen[softbox];}
+return lit/all;
 }
 #endif`,
-			CUSTOM_FRAGMENT_BEFORE_LIGHTS: `
-#ifdef SOFTBOXSHADOWS
-var softboxShadows=array<f32,${count}>(${numbers(SOFTBOXES.map(() => 1))});
-#endif`,
-			// Each lamp's part of the light ends here, with its shadow known. `preInfo.L` is the way to
-			// the lamp, so to its softbox. A lamp's map can't say what a surface that its rays only
-			// graze is hidden by, so there the softbox counts as seen.
-			[`!${LAMP_ENDS}`]: `$0
-#ifdef SOFTBOXSHADOWS
-{let softbox=softboxAt(preInfo.L);if (softbox>=0) {softboxShadows[softbox]=mix(1.,shadow,smoothstep(0.,0.2,preInfo.NdotL));}}
-#endif`,
 			// A reflection takes light from few of the softboxes, and from none where it is sharp and
-			// turned from them all. Only the maps of those it takes light from are read. A lamp's map
+			// turned from them all. Only the tiles of those it takes light from are read. A lamp's map
 			// can't say what a surface that its rays only graze is hidden by, so there the softbox
-			// counts as seen, and its map is not read either.
+			// counts as seen, and its tile is not read either.
 			CUSTOM_FRAGMENT_BEFORE_FINALCOLORCOMPOSITION: `
 #if defined(SOFTBOXSHADOWS) && defined(REFLECTION) && !defined(UNLIT)
 #ifdef ANISOTROPIC
@@ -199,13 +255,14 @@ let softboxCoatMirrored=reflect(-viewDirectionW,clearcoatOut.clearCoatNormalW);
 let softboxCoatLit=softboxLights(softboxCoatMirrored,convertRoughnessToAverageSlope(clearcoatOut.clearCoatRoughness));
 for (var softbox=0;softbox<${count};softbox++) {softboxRead[softbox]+=softboxCoatLit[softbox];}
 #endif
-${SHADE_ONLY.map(
-	(softbox, place) =>
-		`{let faced=smoothstep(0.,0.2,dot(geometricNormalW,softboxToward[${softbox}]));if (softboxRead[${softbox}]*faced>0.) {softboxShadows[${softbox}]=mix(1.,softboxShadow(softboxMap${softbox},softboxMap${softbox}Sampler,uniforms.softboxViews[${place}],fragmentInputs.vPositionW,geometricNormalW),faced);}}`
-).join('\n')}
-finalRadianceScaled*=softboxesSeen(softboxMirrored,softboxLit,softboxShadows);
+var softboxShown=array<f32,${count}>(${numbers(SOFTBOXES.map(() => 1))});
+for (var softbox=0;softbox<${count};softbox++) {
+let faced=smoothstep(0.,0.2,dot(geometricNormalW,softboxToward[softbox]));
+if (softboxRead[softbox]*faced>0.) {softboxShown[softbox]=mix(1.,softboxSeen(softbox,uniforms.softboxViews[softbox],uniforms.softboxScales[softbox].xyz,fragmentInputs.vPositionW,geometricNormalW),faced);}
+}
+finalRadianceScaled*=softboxesSeen(softboxMirrored,softboxLit,softboxShown);
 #ifdef CLEARCOAT
-clearcoatOut.finalClearCoatRadianceScaled*=softboxesSeen(softboxCoatMirrored,softboxCoatLit,softboxShadows);
+clearcoatOut.finalClearCoatRadianceScaled*=softboxesSeen(softboxCoatMirrored,softboxCoatLit,softboxShown);
 #endif
 #endif`
 		};
@@ -250,17 +307,8 @@ export function material(scene: Scene, name: string, look: Look) {
 	const pbr = new PBRMaterial(name, scene);
 	// Babylon lets a material name its shader, and with the name say what is done to the shader's
 	// text before the browser is given it. The name stays. The text loses what it never calls.
-	pbr.customShaderNameResolve = (shader, _uniforms, _buffers, _samplers, defines, _attributes, options) => {
-		if (options) {
-			const shaded = !Array.isArray(defines) && defines.SOFTBOXSHADOWS;
-			options.processFinalCode = (stage, code) => {
-				if (stage === 'fragment' && shaded && !warned && /\blight0\b/.test(code) && !code.includes(LAMP_ENDED)) {
-					warned = true;
-					Logger.Warn("This Babylon ends a lamp's part of a shader in other words: nothing hides a softbox (see materials.ts).");
-				}
-				return prune(code);
-			};
-		}
+	pbr.customShaderNameResolve = (shader, _uniforms, _buffers, _samplers, _defines, _attributes, options) => {
+		if (options) options.processFinalCode = (_stage, code) => prune(code);
 		return shader;
 	};
 	pbr.albedoColor = new Color3(...look.colour);
@@ -310,6 +358,13 @@ export function material(scene: Scene, name: string, look: Look) {
 	}
 	return pbr;
 }
+
+/**
+ * Whether a lamp puts any light on a material. It puts none on bare metal, lacquered or not, which
+ * has no colour of its own for a lamp to light and takes no highlight from one (see `material`).
+ */
+export const lampLit = (look: Material | null) =>
+	!(look instanceof PBRMaterial && look.metallic === 1 && !look.metallicTexture && look.specularIntensity === 0);
 
 /**
  * Lacquered carbon fibre. The fibres are a dark metal whose highlight is stretched across each

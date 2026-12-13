@@ -50,13 +50,6 @@ export const SOFTBOXES = (
 	return { ...softbox, toward: normal, right, up: cross(normal, right) };
 });
 
-/**
- * How many of the softboxes, from the first, are large and high enough to light a scene by: a
- * scene stands a lamp at each of these, which lights what does not mirror the room. A lamp at
- * any other gives no light, and only says what hides its softbox (see materials.ts).
- */
-export const LAMPS = 2;
-
 /** The radiance of the unlit room: near black at the floor, and brighter by `ceiling` straight overhead. */
 export const ROOM = { floor: 0.02, ceiling: 0.05 };
 

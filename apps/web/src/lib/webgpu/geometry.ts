@@ -1,5 +1,8 @@
+import { VertexBuffer } from '@babylonjs/core/Buffers/buffer.js';
 import { Curve3 } from '@babylonjs/core/Maths/math.path.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import type { AbstractMesh } from '@babylonjs/core/Meshes/abstractMesh.js';
+import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh.js';
 import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
 import type { Scene } from '@babylonjs/core/scene.js';
@@ -59,6 +62,21 @@ export function meshFrom(
 	tangents?: number[],
 	openness?: number[]
 ) {
+	wind(positions, normals, indices);
+	const data = new VertexData();
+	data.positions = positions;
+	data.normals = normals;
+	data.uvs = uvs;
+	data.indices = indices;
+	if (tangents) data.tangents = tangents;
+	if (openness) data.uvs2 = openness.flatMap((open, vertex) => [open, uvs[vertex * 2 + 1]]);
+	const mesh = new Mesh(name, scene);
+	data.applyToMesh(mesh);
+	return mesh;
+}
+
+/** Winds each triangle to face the way the normals at its corners point. */
+function wind(positions: number[], normals: number[], indices: number[]) {
 	for (let triangle = 0; triangle < indices.length; triangle += 3) {
 		const a = indices[triangle] * 3;
 		const b = indices[triangle + 1] * 3;
@@ -78,16 +96,30 @@ export function meshFrom(
 			indices[triangle + 2] = b / 3;
 		}
 	}
-	const data = new VertexData();
-	data.positions = positions;
-	data.normals = normals;
-	data.uvs = uvs;
-	data.indices = indices;
-	if (tangents) data.tangents = tangents;
-	if (openness) data.uvs2 = openness.flatMap((open, vertex) => [open, uvs[vertex * 2 + 1]]);
-	const mesh = new Mesh(name, scene);
-	data.applyToMesh(mesh);
-	return mesh;
+}
+
+/** The shapes that meshes cast their shadows as, where those are not their own (see `castAs`). */
+const shadowShapes = new WeakMap<AbstractMesh, { positions: Float32Array; indices: Uint32Array }>();
+
+/**
+ * Has a mesh cast its shadow as a coarser shape of itself, which is given as `meshFrom` takes one
+ * and stands where the mesh does. A lamp's map can't show what is finer than its texels, and
+ * every triangle that casts a shadow is drawn into every lamp's map.
+ */
+export function castAs(mesh: Mesh, positions: number[], normals: number[], indices: number[]) {
+	wind(positions, normals, indices);
+	shadowShapes.set(mesh, { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) });
+}
+
+/** The shape a mesh casts its shadow as: the one it was given, or its own. A copy casts what the mesh it copies does. */
+export function shadowShape(mesh: AbstractMesh) {
+	const source = (mesh as InstancedMesh).sourceMesh ?? mesh;
+	return (
+		shadowShapes.get(source) ?? {
+			positions: source.getVerticesData(VertexBuffer.PositionKind) ?? [],
+			indices: source.getIndices() ?? []
+		}
+	);
 }
 
 /**

@@ -95,7 +95,7 @@ export function outlineAt(along: number) {
 }
 /** How far the parting line's ridge reaches over the edge of the tread. */
 const RIDGE = 0.0012;
-const RUBBER: [number, number, number] = [0.009, 0.009, 0.0094];
+const RUBBER: [number, number, number] = [0.016, 0.016, 0.0167];
 /** The roughness of rubber as it leaves its mould: smooth, with a dull sheen. */
 const MOULDED = 0.62;
 
@@ -554,19 +554,37 @@ function createLiner({ scene, quality }: Build) {
 		// What is under the tread goes up with the tread where the tyre stands on the ground.
 		return standing([radius * Math.cos(angle), radius * Math.sin(angle), along - proud], outlineAt(along));
 	};
+	// The tyre stands between its inside and the room, which the liner sees through the two beads
+	// and no other way: all of it at a bead's heel, and `SEEN` of it from `DEEP` metres in.
+	const [SEEN, DEEP] = [0.3, 0.06];
+	const open = lengths.map((along) => {
+		const deep = Math.min(Math.min(along, length - along) / DEEP, 1);
+		return 1 - (1 - SEEN) * deep * deep * (3 - 2 * deep);
+	});
 	const liner = lattice(
 		'inner liner',
 		scene,
 		quality.segments,
 		profile.length,
-		(row, column) => ({ position: inside(row, column), uv: [row / quality.segments, lengths[column] / length] }),
+		(row, column) => ({
+			position: inside(row, column),
+			uv: [row / quality.segments, lengths[column] / length],
+			openness: open[column]
+		}),
 		true
 	);
-	// Butyl, as the bladder that pressed the tyre into its mould left it: smoother than the
+	// Butyl, as the bladder that pressed the tyre into its mould left it: with the sheen of the
 	// outside, in fine lines that run around it, a millimetre and a half apart.
 	const lines = turned(scene, 64, 0.2);
 	lines.vScale = length / 0.1;
-	liner.material = material(scene, 'inner liner', { colour: [0.016, 0.016, 0.018], metallic: 0, roughness: 0.5, normal: lines });
+	liner.material = material(scene, 'inner liner', {
+		colour: [0.016, 0.016, 0.018],
+		metallic: 0,
+		mirrors: 0.5,
+		roughness: MOULDED,
+		normal: lines,
+		openness: true
+	});
 
 	// The label lies on the liner behind the wheel, low down, where the sidewall is widest. It is
 	// read from before the wheel, with its top toward the axle. It covers whole divisions of the
@@ -577,7 +595,8 @@ function createLiner({ scene, quality }: Build) {
 	const wide = lengths[to] - lengths[from];
 	const label = lattice('tyre label', scene, rows + 1, to - from + 1, (row, column) => ({
 		position: inside(first + row, from + column, PROUD),
-		uv: [row / rows, (lengths[from + column] - lengths[from]) / wide]
+		uv: [row / rows, (lengths[from + column] - lengths[from]) / wide],
+		openness: open[from + column]
 	}));
 	const sheet = createSheet(quality.textureSize / 2, quality.textureSize / 8, () => (rows / quality.segments) * TURN * 0.3, wide);
 	const { context, width, height } = sheet;
@@ -602,7 +621,8 @@ function createLiner({ scene, quality }: Build) {
 		colour: [0.62, 0.62, 0.6],
 		picture: dataTexture(scene, texelsOf(sheet), width, height, true),
 		metallic: 0,
-		roughness: 0.55
+		roughness: 0.55,
+		openness: true
 	});
 	return [liner, label];
 }

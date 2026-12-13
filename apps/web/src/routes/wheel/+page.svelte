@@ -182,10 +182,17 @@
 				</div>
 			</div>
 		{:else}
-			<!-- In a narrow window there is room for the buttons and not for their name, which is still read out. -->
+			<!--
+				In a narrow window there is room for the buttons and not for their name, which is still read out.
+				A picture that stands still is not drawn again, and a GPU with nothing to draw slows down. A
+				pointer or the keyboard's focus coming to the buttons has it draw again, so that it is at its
+				pace by the time one of them is pressed.
+			-->
 			<div
 				role="group"
 				aria-labelledby="exploded-view"
+				onpointerenter={() => shown?.wake()}
+				onfocusin={() => shown?.wake()}
 				class="absolute top-4 right-6 flex items-center rounded-md bg-surface text-sm text-ink"
 			>
 				<span id="exploded-view" class="px-3 max-sm:sr-only">Exploded view</span>

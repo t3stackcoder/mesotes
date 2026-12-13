@@ -3,18 +3,18 @@ import { WebGPUCacheRenderPipeline } from '@babylonjs/core/Engines/WebGPU/webgpu
 import { DirectionalLight } from '@babylonjs/core/Lights/directionalLight.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
-import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import gsap from 'gsap';
-import { createEffects, mergeCasters } from '#lib/webgpu/effects.ts';
+import { compileShaders, createEffects, fitLamps, mergeCasters } from '#lib/webgpu/effects.ts';
 import { createEngine, setRenderScale } from '#lib/webgpu/engine.ts';
 import { createStudioEnvironment, SOFTBOXES } from '#lib/webgpu/environment.ts';
 import type { Hardware } from '#lib/webgpu/hardware.ts';
 import { material } from '#lib/webgpu/materials.ts';
-import { QUALITY, TIERS, type Tier } from '#lib/webgpu/quality.ts';
+import { QUALITY, type Tier } from '#lib/webgpu/quality.ts';
 import { dataTexture } from '#lib/webgpu/textures.ts';
-import { autoTune, buildTier, type Level, type Reading } from '#lib/webgpu/tuner.ts';
+import { autoTune, buildTier, pinnedLevel, type Reading } from '#lib/webgpu/tuner.ts';
 import { PARTING } from './parts.ts';
 import { AXLE_HEIGHT, outlineAt, TYRE_RADIUS } from './tyre.ts';
 import { createWheel } from './wheel.ts';
@@ -67,18 +67,6 @@ function shadeUnderTyre(size: number, reach: number) {
 	return shade;
 }
 
-/**
- * The level the page's address asks for, as `?level=ultra@1.5` does: a tier, and the resolution
- * as a fraction of the display's, to at most twice it. The wheel is then built at that tier and
- * held at that level (see tuner.ts), so that a picture or a timing can be made again at the same
- * level. An address that asks for none, or for one there isn't, leaves the level to the tuner.
- */
-function pinnedLevel(): Level | undefined {
-	const asked = new URLSearchParams(location.search).get('level')?.split('@') ?? [];
-	const [tier, scale] = [asked[0] as Tier, Number(asked[1])];
-	return asked.length === 2 && TIERS.includes(tier) && scale > 0 && scale <= 2 ? { tier, scale } : undefined;
-}
-
 /** The machine's GPU, and the tuner's latest second of frames on it. */
 export type Status = Reading & { hardware: string };
 
@@ -105,8 +93,10 @@ const BESIDE = 0.5;
  * takes it apart and puts it back together. `play` sets it going at a steady pace toward 1, where
  * it is all apart, or toward 0, where it is whole, and calls `arrived` when it gets there. `skip`
  * takes it all the way in two seconds, or at once for a visitor who asks for less motion. `pause`
- * brings it to a stop. It sets off, turns back and stops gently. `dispose` stops everything and
- * frees the GPU.
+ * brings it to a stop. It sets off, turns back and stops gently. `wake` has the picture drawn for
+ * half a second though it stands still, so that the GPU is at its pace when the wheel sets off:
+ * the page calls it when the visitor reaches for the buttons. `dispose` stops everything and frees
+ * the GPU.
  *
  * Until the visitor reaches for the camera, it turns to stand beside the wheel as the wheel comes
  * apart, and back as the wheel goes together.
@@ -154,10 +144,10 @@ export async function showWheel(
 
 	// A lamp stands where each of the studio's softboxes is, so shadows agree with reflections. The
 	// room lights every part, but only a lamp casts shadows on what does not mirror the room: the
-	// rubber, the paint and the floor. So the lamps at the two large softboxes carry about half of
-	// such a part's light. Were they to carry more, the tyre would be pale beside the lacquer and
-	// the metal, which only the room lights. The other lamps give no light of their own: their
-	// shadows say what hides each softbox from a part that mirrors it (see materials.ts).
+	// rubber, the paint and the floor. So the lamps at the two large softboxes carry most of such a
+	// part's light, and the room is turned down to make up for it (see below). The other lamps give
+	// no light of their own: their shadows say what hides each softbox from a part that mirrors it
+	// (see materials.ts).
 	const LAMP_DISTANCE = 3;
 	// A lamp's shadows are kept from this far above the middle of the wheel, toward the lamp, to
 	// this far past it, where the wheel's shadow ends on the floor.
@@ -174,9 +164,10 @@ export async function showWheel(
 		light.shadowMaxZ = LAMP_DISTANCE + LAMP_BELOW;
 		return light;
 	};
-	const lamps = SOFTBOXES.map(({ toward }, index) => lamp(`lamp ${index}`, new Vector3(...toward), [2.5, 2][index] ?? 0));
+	const lamps = SOFTBOXES.map(({ toward }, index) => lamp(`lamp ${index}`, new Vector3(...toward), [5, 4][index] ?? 0));
 
-	const pinned = pinnedLevel();
+	// The page's address may ask for a level, which the wheel is then built at and held at.
+	const pinned = pinnedLevel(location.search);
 	const quality = QUALITY[pinned?.tier ?? buildTier(engine, hardware)];
 	const wheel = await createWheel(scene, quality);
 	wheel.root.position.y = AXLE_HEIGHT;
@@ -212,7 +203,7 @@ export async function showWheel(
 	// The floor is lit by the key and little else, so the wheel's shadow on it is deep. A floor
 	// that mirrored the softboxes as the wheel does would be grey to the horizon from wherever
 	// they are in view.
-	floorLook.environmentIntensity = 0.07;
+	floorLook.environmentIntensity = 0.11;
 	floorLook.specularIntensity = 0;
 	// The tyre stands between the floor under it and the room, and the floor is darkest where
 	// they touch. About half of a studio floor's light is its key's, which the tyre hides only
@@ -237,17 +228,17 @@ export async function showWheel(
 	}
 
 	await createStudioEnvironment(scene, quality.environmentSize);
+	// Bare metal has no light but the room's, and at the room's full strength a machined face that
+	// mirrors a softbox is one flat white. Turned down to here it keeps its form, and the marks of
+	// the tool that cut it.
+	scene.environmentIntensity = 0.65;
 
 	// The wheel comes apart along its axle (see below), and a part that has gone along it is nearer
 	// one lamp and further from another. A lamp's shadows reach as far as its frustum, which is
-	// fitted here round the casters where they are once the wheel is `amount` apart, and is then
-	// held. A lamp left to fit its own does so in every frame, and whatever a shadow falls on is
-	// then sent to the GPU again in every frame the wheel moves in.
+	// fitted here round the casters where they stand, in a wheel that reaches as far as `reach`
+	// (see `fitLamps`).
 	const whole = wheel.explode(0);
-	const fitted = new Matrix();
-	const aim = (amount: number) => {
-		const reach = wheel.explode(amount);
-		for (const caster of wheel.casters) caster.computeWorldMatrix(true);
+	const aim = (reach: typeof whole) => {
 		const grown = Math.max(whole.front - reach.front, reach.back - whole.back);
 		for (const lamp of lamps) {
 			// A part that has gone along the axle is nearer the lamp or further from it by as much of
@@ -255,20 +246,10 @@ export async function showWheel(
 			const gone = (Math.abs(lamp.direction.z) / lamp.direction.length() + 0.08) * grown;
 			lamp.shadowMinZ = LAMP_DISTANCE - LAMP_ABOVE - gone;
 			lamp.shadowMaxZ = LAMP_DISTANCE + LAMP_BELOW + gone;
-			// The lamp looks along its shadows, as the generator of them has it look.
-			const view = Matrix.LookAtLH(lamp.position, lamp.position.add(lamp.getShadowDirection().normalizeToNew()), Vector3.Up());
-			lamp.autoUpdateExtends = true;
-			lamp.setShadowProjectionMatrix(fitted, view, wheel.casters);
-			lamp.autoUpdateExtends = false;
-			// A shadow's edge is as soft as a share of its lamp's frustum is wide (see effects.ts). The
-			// frustum is made as tall as it is wide, so that the edge is as soft one way as the other.
-			const half = Math.max(lamp.orthoRight - lamp.orthoLeft, lamp.orthoTop - lamp.orthoBottom) / 2;
-			const [across, up] = [(lamp.orthoLeft + lamp.orthoRight) / 2, (lamp.orthoBottom + lamp.orthoTop) / 2];
-			[lamp.orthoLeft, lamp.orthoRight] = [across - half, across + half];
-			[lamp.orthoBottom, lamp.orthoTop] = [up - half, up + half];
 		}
+		fitLamps(lamps, wheel.casters);
 	};
-	aim(0);
+	aim(whole);
 
 	await begin('Compiling the shaders', 0.65);
 
@@ -347,29 +328,9 @@ export async function showWheel(
 	pause?.addEventListener('change', setPaused);
 	setPaused();
 
-	// A part's shaders are made when it is first asked whether it is ready, and the browser's GPU
-	// process reads them before it does anything else, the drawing of the curtain included. The
-	// scene asks every part at once, which stops the curtain's light for a fifth of a second at a
-	// time. So the parts are asked here, one by one. After each that has new shaders, the page
-	// waits for a frame, which the browser gives it when that process has drawn the curtain again.
-	// The page then writes no faster than the process reads, and the curtain is drawn between one
-	// part's shaders and the next's.
-	// No part has shaders made until the table Babylon reads reflections from is ready, which it
-	// says of itself and gives no sign of. And the shaders made are the ones the parts are drawn
-	// with only once the scene has set up the pass that ambient occlusion reads, as it does before
-	// it asks.
-	while (!scene.environmentBRDFTexture.isReady()) await new Promise((later) => setTimeout(later, 16));
-	scene.prePassRenderer?.update();
-	const made = new Set<unknown>();
-	for (const [index, mesh] of scene.meshes.entries()) {
-		mesh.isReady(true);
-		const effect = mesh.subMeshes?.[0]?.effect;
-		if (!effect || made.has(effect)) continue;
-		made.add(effect);
-		tell(0.65 + (0.15 * index) / scene.meshes.length);
-		await new Promise((shown) => effect.executeWhenCompiled(() => requestAnimationFrame(shown)));
-	}
-	await scene.whenReadyAsync();
+	// The parts' shaders are made one part at a time, so that the curtain's light is not stopped
+	// while the browser reads them.
+	await compileShaders(scene, (done) => tell(0.65 + 0.15 * done));
 
 	// The wheel comes apart along its axle. The camera keeps the middle of it in the middle of the
 	// frame, and stands back as the wheel grows: by as much as it has grown, so that a visitor who
@@ -414,6 +375,17 @@ export async function showWheel(
 	const LINGER = 3;
 	/** How many more frames are to be drawn if nothing changes, and the camera's view in the last. */
 	let [owed, viewed] = [LINGER, -1];
+	// A GPU that is given nothing to draw slows its clock, and takes its first frames after at a
+	// quarter of its pace: a wheel that set off in them would be seen to stutter. So the wheel sets
+	// off once `WAKE` frames running have been drawn and have come on time, which they have while
+	// the camera goes round. From a picture that stood still it waits for them, while that picture
+	// is drawn again, and for `WAKE_MOST` seconds at most, on a machine whose frames never come on
+	// time. The first frames after a rest are handed over before the GPU is known to be behind with
+	// them, so it takes more than three to tell. `wake` has the picture drawn for `WAKE_FOR` frames
+	// (see below), which is what the wait would have been at its longest.
+	const [WAKE, WAKE_MOST, WAKE_FOR] = [4, 0.5, 30];
+	/** How many frames running have been drawn on time, and when a wheel that waits for them sets off without them. */
+	let [steady, wakeBy] = [0, 0];
 
 	/**
 	 * Sets the wheel on its way to an amount apart, from 0, where it is whole, to 1, at `pace`
@@ -428,18 +400,10 @@ export async function showWheel(
 			);
 			turn = { from: camera.alpha, by: Math.abs(ways[0]) < Math.abs(ways[1]) ? ways[0] : ways[1] };
 		}
-		// The lamps' shadows reach all the wheel reaches on the way, which is where it is wider.
-		aim(Math.max(apart, to));
+		// A wheel that is on its way already is not held up.
+		wakeBy = way || pace === Infinity ? 0 : Number(document.timeline.currentTime) + WAKE_MOST * 1000;
 		way = { from: apart, to, pace, stopping: false, spans: [span, spanOf(wheel.explode(to))], arrived };
 		wheel.explode(apart);
-	};
-	/** Leaves the wheel where it is, with the lamps' shadows fitted to it there. */
-	const rest = () => {
-		way = undefined;
-		speed = 0;
-		aim(apart);
-		effects?.redrawShadows();
-		owed = LINGER;
 	};
 
 	// The camera sets off once the wheel is shown, which is once its level is settled.
@@ -460,7 +424,11 @@ export async function showWheel(
 			// steps. A frame that comes long after the last, as the first does when the visitor comes
 			// back to the page, counts as a tenth of a second.
 			const now = Number(document.timeline.currentTime);
-			if (way && onStage) {
+			if (way && onStage && steady < WAKE && now < wakeBy) {
+				// The frames the GPU wakes in are not the level's to answer for.
+				tuner.excuse();
+			} else if (way && onStage) {
+				wakeBy = 0;
 				const elapsed = Math.min((now - before) / 1000, 0.1);
 				let done = way.pace === Infinity;
 				if (!done) {
@@ -492,16 +460,24 @@ export async function showWheel(
 				span *= grown;
 				camera.upperRadiusLimit = (camera.upperRadiusLimit ?? 0) * grown;
 				camera.radius *= grown;
+				// The lamps follow the wheel as it grows, a little in every frame. A frustum round the
+				// wheel all apart is several times as wide as one round it whole, and its shadows as
+				// much coarser: aimed there at once, the lamps would change the shade on every part in
+				// the frame the wheel set off.
+				aim(reach);
 				effects?.redrawShadows();
 				// A frame the wheel moves in draws its shadows again, and costs more than the frames the
 				// level was found on. A change of level would stop the wheel until its effects were made.
 				tuner.excuse();
 				if (done) {
 					const { arrived, stopping } = way;
-					rest();
+					way = undefined;
+					speed = 0;
+					owed = LINGER;
 					if (!stopping) arrived?.();
 				}
 			}
+			const onTime = now - before < 1.5 * hardware.frameBudget;
 			before = now;
 
 			// The camera takes up what the visitor and its own way round ask of it here, and not as the
@@ -518,8 +494,10 @@ export async function showWheel(
 			viewed = view;
 			if (owed > 0) {
 				owed--;
+				steady = onTime ? steady + 1 : 0;
 				scene.render(false);
 			} else {
+				steady = 0;
 				tuner.idle();
 			}
 			if (onStage) drawn();
@@ -542,6 +520,9 @@ export async function showWheel(
 		},
 		pause() {
 			if (way) way.stopping = true;
+		},
+		wake() {
+			owed = Math.max(owed, WAKE_FOR);
 		},
 		dispose() {
 			pause?.removeEventListener('change', setPaused);
