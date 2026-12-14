@@ -304,6 +304,30 @@ export async function showWheel(
 	};
 	let start = shot();
 
+	// The mouse wheel zooms on what is under the cursor, which stays under it: the camera's target
+	// is moved as the camera comes nearer (see below). Where the cursor was at the wheel's last
+	// turn is kept here, from -1 at the canvas's left and bottom edges to 1 at its right and top,
+	// until the zoom it began is over. A pinch or a key zooms on the middle of the picture.
+	let cursor: { across: number; up: number } | undefined;
+	const point = (event: WheelEvent) => {
+		cursor = {
+			across: (2 * event.offsetX) / Math.max(canvas.clientWidth, 1) - 1,
+			up: 1 - (2 * event.offsetY) / Math.max(canvas.clientHeight, 1)
+		};
+	};
+	canvas.addEventListener('wheel', point, { passive: true });
+
+	/** Where the frame puts the camera's target, and how far from there zooming has taken it. */
+	const [framed, pan] = [centre.clone(), Vector3.Zero()];
+	// The target is kept on the wheel, so that the wheel can't be zoomed out of the picture, and
+	// above the floor by as much as keeps the floor behind the lens's near plane.
+	const retarget = () => {
+		const most = Math.max(TYRE_RADIUS, (reach.back - reach.front) / 2);
+		if (pan.length() > most) pan.scaleInPlace(most / pan.length());
+		pan.y = Math.max(pan.y, camera.minZ - framed.y);
+		framed.addToRef(pan, camera.target);
+	};
+
 	// Derive the frame from the pose, even when paused or heading back. The ratio
 	// between the current and fitted radii is the visitor's zoom.
 	const frame = () => {
@@ -322,8 +346,6 @@ export async function showWheel(
 			const tilt = start.beta + (1.12 - start.beta) * turn - 0.12 * ease(apart, [0.44, 0.7]);
 			camera.beta = tilt + (close.beta - tilt) * focus;
 		}
-		camera.target.x = close.x * focus;
-		camera.target.z = middle + (close.z - middle) * focus;
 		const height = Math.max(canvas.clientHeight, 1);
 		const controls = canvas.clientWidth < 640 ? 112 : 84;
 		const room = Math.max(height - controls, height * 0.5);
@@ -331,7 +353,8 @@ export async function showWheel(
 		const full = frameSpan(Math.max(minimum, diameter), length * 0.95, aspect);
 		const next = full + (close.span - full) * focus;
 		const y = TYRE_RADIUS * 0.91 - Math.max(0, minimum - diameter) / 2;
-		camera.target.y = y + (close.y - y) * focus;
+		framed.set(close.x * focus, y + (close.y - y) * focus, middle + (close.z - middle) * focus);
+		retarget();
 		camera.radius *= next / span;
 		camera.upperRadiusLimit = 4 * Math.max(1, next / diameter);
 		span = next;
@@ -430,7 +453,27 @@ export async function showWheel(
 			// The camera takes up what the visitor and its own way round ask of it here, and not as the
 			// scene is drawn, so that it is known by now whether it has moved. It hands out the same
 			// view, with the same number on it, for as long as it stands still.
+			const radius = camera.radius;
 			camera.update();
+			if (camera.radius === radius) cursor = undefined;
+			else if (cursor) {
+				// The camera has come nearer its target along its own line of sight. The target is moved
+				// across that line by as much as takes the camera along the line through the cursor
+				// instead, so that whatever is on that line stays under the cursor. The view's first two
+				// columns are the ways across and up the picture.
+				const view = camera.getViewMatrix().m;
+				const upright = camera.fovMode === ArcRotateCamera.FOVMODE_VERTICAL_FIXED;
+				const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
+				const half = Math.tan(camera.fov / 2) * (radius - camera.radius);
+				const across = cursor.across * half * (upright ? aspect : 1);
+				const up = (cursor.up * half) / (upright ? 1 : aspect);
+				pan.addInPlaceFromFloats(
+					view[0] * across + view[1] * up,
+					view[4] * across + view[5] * up,
+					view[8] * across + view[9] * up
+				);
+				retarget();
+			}
 			// Babylon applies drag, keyboard and zoom inputs here. A tap or a
 			// click that only gives the canvas focus leaves direction intact.
 			if (!manual && (camera.inertialAlphaOffset || camera.inertialBetaOffset || camera.inertialRadiusOffset)) {
@@ -493,6 +536,8 @@ export async function showWheel(
 			camera.alpha = OPENING_ANGLE;
 			camera.beta = OPENING_TILT;
 			camera.radius = DISTANCE * span / (2 * TYRE_RADIUS);
+			cursor = undefined;
+			pan.setAll(0);
 			start = shot();
 			reframe = true;
 			position(apart, manual);
@@ -502,6 +547,7 @@ export async function showWheel(
 		},
 		dispose() {
 			tuner.stop();
+			canvas.removeEventListener('wheel', point);
 			engine.dispose();
 		}
 	};
