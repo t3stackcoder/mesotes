@@ -5,12 +5,14 @@ import { arc, drilled, lattice, revolve, type ProfilePoint } from '@mesotes/webg
 import { createSheet, heightsOf, letter, texelsOf } from '@mesotes/webgpu/lettering';
 import { carbonFibre, material } from '@mesotes/webgpu/materials';
 import { carbonWeave, dataTexture, normalsFromHeights } from '@mesotes/webgpu/textures';
-import { HUB_BACK, JOURNAL, NOSE, NOSE_THREAD, NUT_FOOT, PEGS } from './axle.ts';
+import { HUB_BACK, JOURNAL, NOSE_THREAD, PEGS } from './axle.ts';
+import { LOCK_PITCH, lockTurns, NOSE, NUT_FOOT } from './playback.ts';
 import {
 	along,
 	around,
 	circle,
 	copies,
+	ease,
 	fastener,
 	finishFor,
 	lengthOf,
@@ -55,10 +57,15 @@ export function createRim(build: Build) {
 		[0.259, -0.12],
 		[0.2606, -0.1235],
 		...arc([0.2675, -0.1195], 0.004, -Math.PI / 2, 0, 6),
-		...arc([0.2695, -0.1135], 0.002, 0, Math.PI / 2, 3),
-		[0.2555, -0.1115],
+		...arc([0.2695, -0.1145], 0.002, 0, Math.PI / 2, 3),
+		[0.2555, -0.1125],
 		[SEAT, -0.105]
 	];
+	// Cut at the rear bead seat. The lip beyond it passes both beads on the way out.
+	const rear = flange.map(([radius, along]): ProfilePoint => [radius, -along]);
+	const [[inner, start], [outer, end]] = rear.slice(2, 4);
+	const cut: ProfilePoint = [SEAT, start + (end - start) * (SEAT - inner) / (outer - inner)];
+	const lipProfile = [...rear.slice(3).reverse(), cut];
 	// The barrel: a flange, the well the tyre is fitted through and the other flange, and then
 	// back along the bore.
 	const outside: ProfilePoint[] = [
@@ -67,16 +74,24 @@ export function createRim(build: Build) {
 		[0.238, -0.06],
 		[0.238, 0.03],
 		[SEAT, 0.085],
-		...flange.map(([radius, along]): ProfilePoint => [radius, -along]).reverse()
+		[SEAT, 0.105],
+		cut,
+		...rear.slice(0, 3).reverse()
 	];
 	/** The bore of the barrel, between the flanges. */
 	const BORE = 0.23;
 	const inside: ProfilePoint[] = [outside[outside.length - 1], [BORE, 0.03], [BORE, -0.06], flange[0]];
 	/** A turned part's carbon, with the weave at its own size along the part's profile. */
-	const turnedCarbon = (name: string, profile: ProfilePoint[]) =>
-		carbonFibre(scene, name, weave, [(0.235 * TURN) / WEAVE, lengthOf(profile) / WEAVE], GLOSS);
+	const turnedCarbon = (name: string, profile: ProfilePoint[]) => {
+		const surface = carbonFibre(scene, name, weave, [(0.235 * TURN) / WEAVE, lengthOf(profile) / WEAVE], 0.16);
+		// Keep the weave visible in the overhead reflection.
+		surface.environmentIntensity = 0.52;
+		return surface;
+	};
 	const barrel = revolve('barrel', scene, outside, { segments });
 	barrel.material = turnedCarbon('barrel carbon', outside);
+	const lip = revolve('rear rim lip', scene, lipProfile, { segments });
+	lip.material = turnedCarbon('rear lip carbon', lipProfile);
 	// The bore is shut in by the wheel itself: the spokes, the disc and the upright stand between
 	// it and most of the room. So it mirrors less of the room than the flanges do, and is not pale.
 	const bore = revolve('bore', scene, inside, { segments });
@@ -337,7 +352,7 @@ export function createRim(build: Build) {
 				circle(CAP_BORE, HEIGHT - 0.012),
 				circle(CAP_BORE, OVER_NOSE),
 				circle(NOSE_THREAD - 0.0006, OVER_NOSE),
-				...thread(NOSE_THREAD + 0.0002, OVER_NOSE - 0.0012, 0.0016, 0.002).map(([out, up]) => circle(out, up)),
+				...thread(NOSE_THREAD + 0.0002, OVER_NOSE - 0.0012, 0.0016, LOCK_PITCH).map(([out, up]) => circle(out, up)),
 				circle(NOSE_THREAD + 0.0012, 0),
 				circle(FLANGE_OUT, 0),
 				circle(FLANGE_OUT, 0.004),
@@ -431,7 +446,7 @@ export function createRim(build: Build) {
 	// into the bore behind it.
 	const [CAP, CAP_FACE] = [0.0146, -0.0685];
 	const mark = createSheet(4, 256, () => 1, 1);
-	mark.context.fillStyle = 'rgb(20 20 22)';
+	mark.context.fillStyle = 'rgb(42 43 46)';
 	mark.context.fillRect(0, 0, 4, 256);
 	mark.context.fillStyle = 'rgb(214 214 218)';
 	for (const [from, to] of [
@@ -445,7 +460,7 @@ export function createRim(build: Build) {
 		scene,
 		[
 			[0, CAP_FACE],
-			[CAP, CAP_FACE]
+			[CAP - 0.0003, CAP_FACE]
 		],
 		{ segments }
 	);
@@ -464,7 +479,7 @@ export function createRim(build: Build) {
 		'centre cap skirt',
 		scene,
 		[
-			[CAP, CAP_FACE],
+			[CAP - 0.0003, CAP_FACE],
 			[CAP, CAP_FACE + 0.0003],
 			[CAP_BORE, CAP_FACE + 0.0009],
 			[CAP_BORE, CAP_FACE + SKIRT - 0.0003],
@@ -475,7 +490,7 @@ export function createRim(build: Build) {
 		],
 		{ segments }
 	);
-	capSkirt.material = finish.anodised;
+	capSkirt.material = finish.aluminium;
 
 	// The valve, through the barrel between two pairs of spokes, leaning out to be reached: a
 	// rubber seat against the barrel, a nut that clamps it there, the threaded stem, and a knurled
@@ -686,10 +701,25 @@ export function createRim(build: Build) {
 	labelled.mesh.material = material(scene, 'rim label', { colour: [1, 1, 1], picture: printed, metallic: 0, roughness: 0.5 });
 
 	return {
+		// The cap fits through the clip. The ears leave their slots before the nut turns.
+		release(amount: number, travel: number) {
+			const angle = lockTurns(amount) * TURN;
+			// The nut was built facing backwards. Its engraving already faces out.
+			for (const part of nutParts) part.rotation.z = -angle;
+			engraved.band.rotation.z = angle;
+
+			// Illustrative annular cutaway. Recess the rear lip into the barrel until
+			// its trailing edge clears the second bead, then restore its full profile.
+			const cutaway = ease(amount, [0.053, 0.1]) * (1 - ease(travel, [0.24, 0.3]));
+			const radial = 1 - 0.07 * cutaway;
+			lip.scaling.set(radial, radial, 1 - 0.55 * cutaway);
+			lip.position.z = 0.1125 * (1 - lip.scaling.z) - travel;
+		},
 		// The rim, and what is stuck or moulded to it. The valve's nut and its cap back off along its stem.
 		rim: [
 			piece([
 				barrel,
+				lip,
 				bore,
 				...around(spoke(1), 5, Math.PI / 2),
 				...around(spoke(-1), 5, Math.PI / 2),
@@ -702,10 +732,13 @@ export function createRim(build: Build) {
 				tape,
 				labelled.mesh
 			]),
-			piece([valveNut], stem.scale(0.04)),
-			piece([valveCap], stem.scale(0.065))
+			piece([valveNut], stem.scale(0.04), [0.68, 0.91]),
+			piece([valveCap], stem.scale(0.065), [0.6, 0.85])
 		],
-		// The nut that holds the wheel on. Its clip is sprung out of it, and its cap pressed out after.
-		lock: [piece([...nutParts, engraved.band]), piece([clip], along(-0.06)), piece([cap, capSkirt], along(-0.105))]
+		lock: [
+			piece([...nutParts, engraved.band]),
+			piece([clip], along(-0.06), [0.018, 0.11]),
+			piece([cap, capSkirt], along(-0.105), [0, 0.095])
+		]
 	};
 }

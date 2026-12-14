@@ -343,7 +343,7 @@ export function createUpright(build: Build, raised: number) {
 	);
 	const [SCREW, SCREW_HEIGHT] = [0.005, 0.006];
 	const screw = capScrew('bearing screw', scene, SCREW, SCREW_HEIGHT, { radius: 0.0025, length: RETAINER + 0.0075, pitch: 0.0008 });
-	screw.material = finish.black;
+	screw.material = finish.plated;
 	// Its grade is stamped around its socket.
 	const grade = stamped(build, 'bearing screw mark', 'black', '12.9', [SCREW * 0.88, SCREW * 0.66], SCREW_HEIGHT, {
 		times: 3
@@ -440,10 +440,13 @@ export function createUpright(build: Build, raised: number) {
 		// The upright, with its plate and the pins of its joints. Each joint's washer and nut back off its pin.
 		upright: [
 			piece([block, seat, bore, ...earFaces, ...createPlate(build), ...jointPins, ...armStripes]),
-			piece(jointWashers, along(0.03)),
-			piece(jointNuts, along(0.055))
+			piece(jointWashers, along(0.03), [0.64, 0.82]),
+			piece(jointNuts, along(0.055), [0.57, 0.79])
 		],
-		// What holds the bearing in comes off the back of the housing: the ring, and its screws after it.
-		retainer: [piece([retainer], along(0.265)), piece(screws, along(0.325))]
+		// The screws free the retaining ring before the rear bearing leaves the housing.
+		retainer: [
+			piece([retainer], along(0.305), [0.61, 0.93]),
+			piece(screws, along(0.37), [0.53, 0.9])
+		]
 	};
 }

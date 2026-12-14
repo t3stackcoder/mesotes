@@ -246,6 +246,20 @@ function createSidewall({ scene, quality }: Build, base: ProfilePoint[]) {
 		}
 
 		const heights = heightsOf(sheet);
+		// Use the clean mould, before the rubber grain. The albedo multiplier is
+		// linear, with white reserved for lettering at full height.
+		const lift = 1.32;
+		const tones = new Uint8Array(width * height).fill(255);
+		for (let y = 0; y < height; y += 2) {
+			for (let x = 0; x < width; x += 2) {
+				const i = y * width + x;
+				const raised = (heights[i] + heights[i + 1] + heights[i + width] + heights[i + width + 1]) / 4;
+				const at = y * width + 2 * x;
+				tones.fill(Math.round(255 * (1 + (lift - 1) * raised) / lift), at, at + 3);
+			}
+		}
+		const lettering = dataTexture(scene, tones, width / 2, height / 2);
+		lettering.uScale = REPEATS;
 		// Rubber is never quite smooth.
 		for (let texel = 0; texel < heights.length; texel++) heights[texel] += Math.random() * 0.02;
 		const relief = dataTexture(
@@ -256,7 +270,8 @@ function createSidewall({ scene, quality }: Build, base: ProfilePoint[]) {
 		);
 		relief.uScale = REPEATS;
 		return material(scene, `${side.toLowerCase()} sidewall rubber`, {
-			colour: RUBBER,
+			colour: [RUBBER[0] * lift, RUBBER[1] * lift, RUBBER[2] * lift],
+			picture: lettering,
 			metallic: 0,
 			roughness: MOULDED,
 			mirrors: 0.5,

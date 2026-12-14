@@ -193,10 +193,9 @@ export function buildTier(engine: WebGPUEngine, { tier }: Hardware) {
  * given nothing to keep. It still measures and reports, so that one picture or one timing can be
  * set against another made at the same level.
  *
- * Returns `settled`, `stop`, which stops the tuner, `excuse` and `idle`. A scene that moves a part
- * of itself for a while draws frames that cost more than its others, and a change of level then
- * would hold the part still for longer than a lower level would mend. It calls `excuse` in each
- * such frame, and the second that frame falls in is not judged. A scene whose picture stands still
+ * A scene calls `moving` for frames that redraw shadows. Those windows are measured separately.
+ * Only `beforePlay` can act on their cost, and only by changing resolution. Use `excuse` for
+ * warmup frames that should not count at all. A scene whose picture stands still
  * need not draw it again, and calls `idle` in each frame it leaves undrawn. Such a frame says
  * nothing of the level, and a GPU that has rested is slow to its first frames after, so the tuner
  * measures again from the next frame, reports nothing until a second of frames has been drawn, and
@@ -238,13 +237,23 @@ export function autoTune(
 	let [timeBefore, timedBefore] = [0, 0];
 	// The frame now ending was left undrawn.
 	let idle = false;
+	let [moving, inMotion, reduce] = [false, false, false];
+	let slowWindows = 0;
+	let motionScale = Infinity;
+	const level = () => {
+		const { tier, scale } = LEVELS[rung];
+		return pinned ?? { tier, scale: Math.min(scale, motionScale) };
+	};
 
 	const step = (by: number) => {
 		rung += by;
 		trying = by > 0;
 		settling = finding ? FIRST_SETTLE : SETTLE;
 		over = held = under = 0;
-		apply(LEVELS[rung]);
+		slowWindows = 0;
+		reduce = false;
+		motionScale = Infinity;
+		apply(level());
 	};
 
 	// A hidden page draws no frames, and the wait is not a slow frame.
@@ -265,6 +274,13 @@ export function autoTune(
 			});
 
 	const observer = engine.onEndFrameObservable.add(() => {
+		const transition = inMotion !== moving;
+		inMotion = moving;
+		moving = false;
+		if (transition) {
+			restart();
+			if (!idle) return;
+		}
 		if (idle) {
 			idle = false;
 			settling = Math.max(settling, 1);
@@ -279,9 +295,16 @@ export function autoTune(
 		const count = timings.count - timedBefore;
 		const gpu = count > 0 ? (timings.total - timeBefore) / count / 1e6 : undefined;
 		restart();
-		report?.({ level: pinned ?? LEVELS[rung], interval, gpu });
+		report?.({ level: level(), interval, gpu });
 		if (pinned) return;
 
+		if (inMotion) {
+			const late = interval > frameBudget * 1.08;
+			const overloaded = gpu === undefined ? late : gpu > frameBudget || (late && gpu >= interval / 2);
+			slowWindows = overloaded ? slowWindows + 1 : 0;
+			if (slowWindows >= 2) reduce = true;
+			return;
+		}
 		if (!engine.areAllEffectsReady() || WebGPUCacheRenderPipeline.NumPendingPipelines > 0) {
 			settling = finding ? FIRST_SETTLE : SETTLE;
 			return;
@@ -333,11 +356,30 @@ export function autoTune(
 		}
 	});
 
-	apply(pinned ?? LEVELS[rung]);
+	apply(level());
 	if (pinned) found();
 
 	return {
 		settled,
+		moving() {
+			moving = true;
+		},
+		beforePlay() {
+			if (pinned || !reduce) return;
+			const { pixels } = ladderFor(engine, tier);
+			const { scale, tier: current } = level();
+			reduce = false;
+			slowWindows = 0;
+			if (LEVELS[rung - 1]?.tier === current) {
+				step(-1);
+			} else {
+				// At a tier boundary keep the existing pipelines.
+				motionScale = Math.max(0.5, scale * 0.8);
+				apply(level());
+			}
+			[ceiling, failedAt] = [rung, pixels];
+			restart();
+		},
 		excuse() {
 			// The window now being measured is left unjudged, as one after a change of level is.
 			settling = Math.max(settling, 1);

@@ -360,6 +360,10 @@ export function createDisc(build: Build) {
 	return {
 		disc: [piece([...plates, ...innerEdges, ...around(vane, 48)])],
 		// The screws come out of the front of the brim, and their washers after them.
-		bell: [piece([bell, bellMark]), piece(screws, along(-0.06)), piece(seats, along(-0.025))]
+		bell: [
+			piece([bell, bellMark]),
+			piece(screws, along(-0.06), [0.34, 0.55]),
+			piece(seats, along(-0.025), [0.405, 0.58])
+		]
 	};
 }

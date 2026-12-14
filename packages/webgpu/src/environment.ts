@@ -36,7 +36,7 @@ const unit = (a: Triple): Triple => {
  */
 export const SOFTBOXES = (
 	[
-		{ toward: [-0.5, 1, -0.6], width: 0.55, height: 0.4, radiance: [15, 14.4, 13.5] },
+		{ toward: [-0.5, 1, -0.6], width: 0.55, height: 0.4, radiance: [12, 11.52, 10.8] },
 		{ toward: [0.5, 1, 0.6], width: 0.55, height: 0.4, radiance: [9, 9.3, 9.8] },
 		{ toward: [1, 0.25, 0], width: 0.12, height: 0.9, radiance: [8.1, 8.5, 9] },
 		{ toward: [-1, 0.25, 0], width: 0.12, height: 0.9, radiance: [8.1, 8.5, 9] },
@@ -66,9 +66,10 @@ const FACES: [Triple, Triple, Triple][] = [
 	[[0, 0, -1], [-1, 0, 0], [0, -1, 0]]
 ];
 
-/** 0 at a softbox's edge, rising smoothly to 1 a fifth of the way in, as a diffuser does. */
+/** Let the sides of the diffuser roll off gradually across a polished surface. */
+export const FEATHER = 0.38;
 const feather = (inset: number) => {
-	const t = Math.min(Math.max(inset / 0.2, 0), 1);
+	const t = Math.min(Math.max(inset / FEATHER, 0), 1);
 	return t * t * (3 - 2 * t);
 };
 

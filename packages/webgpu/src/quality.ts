@@ -15,8 +15,8 @@ export type Quality = {
 	/** 4x multisampling. Without it, edges are smoothed by a cheaper screen-space pass. */
 	multisampling: boolean;
 	shadowMapSize: number;
-	/** A key lamp's shadow that sharpens where a caster touches the ground and softens away from it. */
-	contactHardening: boolean;
+	/** Use the full filter for the key lamp's contact-hardening shadow. */
+	fullShadowFilter: boolean;
 	/** Samples per pixel of ambient occlusion, or 0 for none. */
 	occlusionSamples: number;
 	bloom: boolean;
@@ -30,7 +30,7 @@ export const QUALITY: Record<Tier, Quality> = {
 		environmentSize: 128,
 		multisampling: false,
 		shadowMapSize: 1024,
-		contactHardening: false,
+		fullShadowFilter: false,
 		occlusionSamples: 0,
 		bloom: false
 	},
@@ -41,7 +41,7 @@ export const QUALITY: Record<Tier, Quality> = {
 		environmentSize: 256,
 		multisampling: false,
 		shadowMapSize: 2048,
-		contactHardening: false,
+		fullShadowFilter: false,
 		occlusionSamples: 8,
 		bloom: true
 	},
@@ -52,7 +52,7 @@ export const QUALITY: Record<Tier, Quality> = {
 		environmentSize: 256,
 		multisampling: true,
 		shadowMapSize: 2048,
-		contactHardening: true,
+		fullShadowFilter: true,
 		occlusionSamples: 16,
 		bloom: true
 	},
@@ -63,7 +63,7 @@ export const QUALITY: Record<Tier, Quality> = {
 		environmentSize: 512,
 		multisampling: true,
 		shadowMapSize: 4096,
-		contactHardening: true,
+		fullShadowFilter: true,
 		occlusionSamples: 32,
 		bloom: true
 	}

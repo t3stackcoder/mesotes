@@ -325,7 +325,7 @@ function arcBand(name: string, scene: Scene, [inner, outer]: number[], span: num
  * toward the axle, where the disc was, and then apart.
  */
 const [PINS, SPRINGS, PADS, FANNING]: Move['during'][] = [
-	[OPENING[0], 0.8],
+	[OPENING[0] + 0.025, 0.8],
 	[0.72, 0.95],
 	[0.75, 0.92],
 	[0.9, OPENING[1]]
@@ -964,24 +964,24 @@ export function createCaliper(build: Build) {
 	return {
 		caliper: [
 			piece([cast, name, marked, ...capped.map(({ seat }) => seat), ...pistons, ...pinSeats, ...portSeats, ...lugFaces]),
-			piece(capped.flatMap(({ cap }) => cap), along(-0.04)),
+			piece(capped.flatMap(({ cap }) => cap), along(-0.04), [0.71, 0.92]),
 			piece(pinBolts, along(-0.15), PINS),
-			piece(pinNuts, along(0.03), PINS),
+			piece(pinNuts, along(0.03), [0.56, 0.7]),
 			...springs,
 			// A pad goes in toward the axle, where the disc was, and then away from the other.
 			...pads.map((pad, side) => ({
 				meshes: pad,
 				moves: [
-					{ by: new Vector3(0, -0.08, 0), during: PADS },
-					{ by: along(side ? 0.03 : -0.03), during: FANNING }
+					{ by: new Vector3(0, -0.126, 0), during: PADS },
+					{ by: along(side ? 0.09 : -0.078), during: FANNING }
 				]
 			})),
-			piece(bleedScrews, upper.outward.scale(0.025)),
-			piece(bleedCaps, upper.outward.scale(0.05)),
-			piece([pipe, ...pipeNuts], lower.outward.scale(0.04))
+			piece(bleedScrews, upper.outward.scale(0.025), [0.73, 0.94]),
+			piece(bleedCaps, upper.outward.scale(0.05), [0.65, 0.88]),
+			piece([pipe, ...pipeNuts], lower.outward.scale(0.04), [0.76, 0.96])
 		],
 		// The bolts that hold it to the upright back out before it can lift off the disc, and leave
 		// the end of each stripe on the ear.
-		mounts: [piece(earStripes), piece(mountWashers, along(0.025), UNBOLTING), piece(mountBolts, along(0.07), UNBOLTING)]
+		mounts: [piece(earStripes), piece(mountWashers, along(0.025), [0.25, 0.33]), piece(mountBolts, along(0.07), UNBOLTING)]
 	};
 }

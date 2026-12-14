@@ -9,6 +9,8 @@ import { createSheet, heightsOf, letter, texelsOf, type Sheet } from '@mesotes/w
 import { material, type Look } from '@mesotes/webgpu/materials';
 import type { Quality } from '@mesotes/webgpu/quality';
 import { dataTexture, normalsFromHeights, turned } from '@mesotes/webgpu/textures';
+import { UNTHREAD } from './playback.ts';
+export { ease } from './playback.ts';
 
 /*
  * What the wheel's parts share. Lengths are in metres. The axle is the z axis, and the wheel's
@@ -310,18 +312,18 @@ export type Move = { by: Vector3; during: [from: number, to: number] };
 export type Piece = { meshes: AbstractMesh[]; moves: Move[] };
 
 /**
- * The stretches of that amount, in the order a wheel is taken apart in. First the wheel leaves
- * the car: the rim goes forward off the hub, and everything behind it backs out of the barrel
+ * Once the centre lock clears the nose, the rim goes forward off the hub,
+ * and everything behind it backs out of the barrel
  * together. The caliper cannot lift inside the barrel, and its hose lies behind the upright's
  * ear, so only then do its bolts back out, and then it lifts off the disc. Then the groups behind
  * the wheel part along the axle, and last each group opens. Each stretch begins before the last
  * has ended, where what it moves is clear by then.
  */
 export const [LEAVING, UNBOLTING, LIFTING, PARTING, OPENING]: Move['during'][] = [
-	[0, 0.3],
-	[0.2, 0.3],
-	[0.28, 0.45],
-	[0.4, 0.7],
+	[UNTHREAD[1], 0.32],
+	[0.22, 0.31],
+	[0.3, 0.46],
+	[0.43, 0.72],
 	[0.6, 1]
 ];
 
@@ -444,7 +446,10 @@ export function turnedPart({ scene }: Build, name: string, stretches: [surface: 
 	];
 	// A fastener's texture runs along its skin by the `GRAIN`, and these go once along all of it.
 	for (const texture of [picture, finish, normal]) texture.vScale = GRAIN / length;
-	mesh.material = material(scene, name, { colour: [1, 1, 1], picture, metallic: 1, roughness: roughest, finish, normal, brushed: 0.5 });
+	const surface = material(scene, name, { colour: [1, 1, 1], picture, metallic: 1, roughness: roughest, finish, normal, brushed: 0.5 });
+	// A cylindrical ground surface reflects a narrow strip of the entire studio.
+	surface.environmentIntensity = 0.72;
+	mesh.material = surface;
 	return mesh;
 }
 

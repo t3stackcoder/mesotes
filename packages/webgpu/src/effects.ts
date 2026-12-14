@@ -27,13 +27,39 @@ import { shadowShape } from './geometry.ts';
 import { BLOCKS, FADING, lampLit, shadeSoftboxes, TILE, TILES } from './materials.ts';
 import type { Quality } from './quality.ts';
 
+type Shape = ReturnType<typeof shadowShape>;
+
+/** Weld nearby vertices within one rigid part at the resolution of a reflection map. */
+function reflectionShape({ positions, indices }: Shape): Shape {
+	const points: number[] = [];
+	const triangles: number[] = [];
+	const cells = new Map<number, number>();
+	const vertex = new Uint32Array(positions.length / 3);
+	const cell = (i: number) => Math.round(positions[i] / 0.003);
+	for (let i = 0; i < positions.length; i += 3) {
+		const key = (cell(i) * 1024 + cell(i + 1)) * 1024 + cell(i + 2);
+		let index = cells.get(key);
+		if (index === undefined) {
+			index = points.length / 3;
+			points.push(positions[i], positions[i + 1], positions[i + 2]);
+			cells.set(key, index);
+		}
+		vertex[i / 3] = index;
+	}
+	for (let i = 0; i < indices.length; i += 3) {
+		const a = vertex[indices[i]], b = vertex[indices[i + 1]], c = vertex[indices[i + 2]];
+		if (a !== b && b !== c && a !== c) triangles.push(a, b, c);
+	}
+	return { positions: Float32Array.from(points), indices: Uint32Array.from(triangles) };
+}
+
 /** How far a shadow's casters are set back from their lamp, in metres, so that none shades itself. */
 const SET_BACK = 0.0027;
 /**
  * How soft the edge of a shadow that hardens is: how wide, in metres, for each metre between what
  * casts the shadow and what it falls on.
  */
-const SOFTENING = 0.043;
+const SOFTENING = 0.095;
 
 /**
  * Makes one mesh of every part that casts a shadow, so that a lamp's shadows are one draw however
@@ -49,6 +75,35 @@ const SOFTENING = 0.043;
  */
 export function mergeCasters(scene: Scene, casters: AbstractMesh[]) {
 	const shapes = casters.map(shadowShape);
+	const skeleton = new Skeleton('casters', 'casters', scene);
+	const places = casters.map((caster) => new Bone(caster.name, skeleton));
+	const mesh = combine(scene, skeleton, 'casters', shapes);
+	const coarse = new Map<object, Shape>();
+	const simplify = (shape: Shape) => {
+		const saved = coarse.get(shape.positions);
+		if (saved) return saved;
+		const simplified = reflectionShape(shape);
+		coarse.set(shape.positions, simplified);
+		return simplified;
+	};
+	const reflection = scene.getEngine().getCaps().textureFloatLinearFiltering
+		? combine(scene, skeleton, 'reflection casters', shapes.map(simplify))
+		: mesh;
+
+	return {
+		mesh,
+		reflection,
+		follow() {
+			for (const [number, caster] of casters.entries()) {
+				// fitLamps has already updated every caster for this pose.
+				places[number].getLocalMatrix().copyFrom(caster.getWorldMatrix());
+				places[number].markAsDirty();
+			}
+		}
+	};
+}
+
+function combine(scene: Scene, skeleton: Skeleton, name: string, shapes: Shape[]) {
 	let [corners, points] = [0, 0];
 	for (const shape of shapes) {
 		corners += shape.positions.length / 3;
@@ -65,31 +120,20 @@ export function mergeCasters(scene: Scene, casters: AbstractMesh[]) {
 		corners += shape.positions.length / 3;
 	}
 
-	const mesh = new Mesh('casters', scene);
+	const mesh = new Mesh(name, scene);
 	mesh.setVerticesData(VertexBuffer.PositionKind, positions);
 	// A corner follows one caster, and all the way: Babylon has it follow up to four, by a weight each.
 	mesh.setVerticesData(VertexBuffer.MatricesIndicesKind, numbers, false, 1);
 	mesh.setVerticesData(VertexBuffer.MatricesWeightsKind, new Float32Array(corners).fill(1), false, 1);
 	mesh.numBoneInfluencers = 1;
 	mesh.setIndices(indices, corners);
-	const skeleton = new Skeleton('casters', 'casters', scene);
-	const places = casters.map((caster) => new Bone(caster.name, skeleton));
 	mesh.skeleton = skeleton;
 	// A lamp asks a mesh's material which of its faces to leave out, and nothing else. This one has
 	// no shader of its own, so there is none to compile.
 	mesh.material = new Material('casters', scene);
 	// A camera draws the layers it shares with a mesh. A lamp draws what it is given.
 	mesh.layerMask = 0;
-
-	return {
-		mesh,
-		follow() {
-			for (const [number, caster] of casters.entries()) {
-				places[number].getLocalMatrix().copyFrom(caster.computeWorldMatrix(true));
-				places[number].markAsDirty();
-			}
-		}
-	};
+	return mesh;
 }
 
 /**
@@ -305,13 +349,14 @@ export function createEffects(
 		// soft one, in every pixel the lamp reaches. The key's shadow is the one that is seen to
 		// touch the ground. It reads its map many times a pixel, far apart, and on a map larger
 		// than 2048 those reads cost four times as much and show nothing more.
-		const hardening = quality.contactHardening && index === 0;
+		const hardening = index === 0;
 		// A lamp that gives no light shades only what mirrors its softbox, from a map no larger than
 		// its tile. And no part is lit by it, so that no part's shader has it to work out: a lamp
 		// lights only the meshes it is told to, once it is told of any, and this one is told of a
 		// mesh no camera draws.
 		const unlit = lamp.intensity === 0;
-		if (unlit) lamp.includedOnlyMeshes = [casters.mesh];
+		const caster = unlit ? casters.reflection : casters.mesh;
+		if (unlit) lamp.includedOnlyMeshes = [caster];
 		const size = unlit ? TILE : hardening ? 2048 : Infinity;
 		// Both kinds of shadow read the depths a lamp's map keeps, and nothing of its colours. A map
 		// has them all the same, in one channel or in four, and one is a quarter of the memory.
@@ -322,9 +367,11 @@ export function createEffects(
 			undefined,
 			true
 		);
-		shadow.addShadowCaster(casters.mesh, false);
-		if (hardening) shadow.useContactHardeningShadow = true;
-		else shadow.usePercentageCloserFiltering = true;
+		shadow.addShadowCaster(caster, false);
+		if (hardening) {
+			shadow.useContactHardeningShadow = true;
+			if (!quality.fullShadowFilter) shadow.filteringQuality = ShadowGenerator.QUALITY_LOW;
+		} else shadow.usePercentageCloserFiltering = true;
 		return shadow;
 	});
 	// A lamp's map keeps depths and widths as shares of the lamp's frustum, which the scene may fit
@@ -358,6 +405,7 @@ export function createEffects(
 			Constants.TEXTURETYPE_HALF_FLOAT
 		);
 		occlusion.samples = quality.occlusionSamples;
+		if (quality.occlusionSamples === 32) occlusion.bilateralSamples = 8;
 		occlusion.textureSamples = samples;
 		// Set to reach 5 cm, so that a part darkens the seat it stands on, and what stands just clear
 		// of another darkens it too, as a spoke does the disc behind it: a softbox's shade passes over
@@ -383,7 +431,7 @@ export function createEffects(
 	// Bare metal that mirrors a softbox is several times white, and white is where it should end. The
 	// glow is for what is brighter still: the glint off a polished edge.
 	image.bloomThreshold = 2.5;
-	image.bloomWeight = 0.25;
+	image.bloomWeight = 0.14;
 	image.bloomKernel = 96;
 	image.bloomScale = 0.5;
 	// Khronos PBR Neutral: made for products, it keeps a paint's hue and saturation where a

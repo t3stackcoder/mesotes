@@ -6,15 +6,17 @@ import { loadFont } from '@mesotes/webgpu/lettering';
 import type { Quality } from '@mesotes/webgpu/quality';
 import { createAxle } from './axle.ts';
 import { createBrake } from './brake.ts';
-import { along, casts, createFinishes, LEAVING, LETTERS, PARTING, type Piece } from './parts.ts';
+import { along, casts, createFinishes, ease, LEAVING, LETTERS, PARTING, type Piece } from './parts.ts';
 import { createRim } from './rim.ts';
+import { ENGAGEMENT, UNTHREAD } from './playback.ts';
 import { createTyre } from './tyre.ts';
 
 /**
  * How far everything behind the wheel backs out of the barrel, together, as the rim leaves the
  * hub: until the caliper is clear of the tyre, and can lift off the disc.
  */
-const CLEAR = 0.2;
+const CLEAR = 0.265;
+const RIM_TRAVEL = 0.3;
 
 /**
  * Builds a 20 inch centre-lock race wheel about the origin: a carbon fibre rim on a track tyre,
@@ -45,17 +47,23 @@ export async function createWheel(scene: Scene, quality: Quality) {
 	// Where each group stands once the wheel is apart: how far along the axle from where it is
 	// fitted, in the order they come off, from the front of the wheel to behind the upright.
 	const stations: [group: Piece[], station: number][] = [
-		[rim.lock, -0.44],
-		[rim.rim, -0.3],
-		[brake.bell, 0.26],
-		[brake.disc, 0.3],
-		[brake.caliper, 0.3],
-		[axle.axle, 0.47],
+		[rim.lock, -RIM_TRAVEL],
+		[rim.rim, -RIM_TRAVEL],
+		[brake.bell, 0.315],
+		[brake.disc, 0.355],
+		[brake.caliper, 0.485],
+		[axle.axle, 0.525],
 		// What the upright holds, and what is bolted to it or through it, opens from where it stands.
-		[brake.upright, 0.65],
-		[axle.bearings, 0.65],
-		[axle.fastening, 0.65]
+		[brake.upright, 0.705],
+		[axle.bearings, 0.705],
+		[axle.fastening, 0.705]
 	];
+	for (const { moves } of rim.lock) {
+		moves.push(
+			{ by: along(-ENGAGEMENT), during: UNTHREAD },
+			{ by: along(ENGAGEMENT - 0.19), during: [UNTHREAD[1], 0.23] }
+		);
+	}
 	for (const [group, station] of stations) {
 		for (const { moves } of group) {
 			if (station < 0) moves.push({ by: along(station), during: LEAVING });
@@ -86,9 +94,7 @@ export async function createWheel(scene: Scene, quality: Quality) {
 		pieces.forEach(({ meshes, moves }, index) => {
 			going.setAll(0);
 			for (const { by, during } of moves) {
-				// Each move eases in and out of its stretch.
-				const part = Math.min(Math.max((amount - during[0]) / (during[1] - during[0]), 0), 1);
-				by.scaleAndAddToRef(part * part * (3 - 2 * part), going);
+				by.scaleAndAddToRef(ease(amount, during), going);
 			}
 			// A piece that is where it was last put is left alone. One that is put there again is
 			// taken to have moved, and all that follows from its place is worked out and sent to
@@ -102,6 +108,7 @@ export async function createWheel(scene: Scene, quality: Quality) {
 			front = Math.min(front, rest[index].front + going.z);
 			back = Math.max(back, rest[index].back + going.z);
 		});
+		rim.release(amount, RIM_TRAVEL * ease(amount, LEAVING));
 		return { front, back };
 	};
 

@@ -1,6 +1,7 @@
 import { arc, meshFrom, revolve, type ProfilePoint } from '@mesotes/webgpu/geometry';
 import { letter, texelsOf } from '@mesotes/webgpu/lettering';
 import { material } from '@mesotes/webgpu/materials';
+import { LOCK_PITCH, NOSE, NUT_FOOT } from './playback.ts';
 import { dataTexture, normalsFromHeights } from '@mesotes/webgpu/textures';
 import {
 	along,
@@ -45,8 +46,8 @@ import {
 
 /** The journals the wheel's hub and the two bearings sit on: their radius. */
 export const JOURNAL = 0.03;
-/** The thread on the axle's nose for the wheel's nut, where the nose ends, and where the nut's foot bears on the hub. */
-export const [NOSE_THREAD, NOSE, NUT_FOOT] = [0.028, -0.063, -0.046];
+/** Radius of the thread on the axle's nose. */
+export const NOSE_THREAD = 0.028;
 /** The back of the wheel's hub, which clamps the bell's crown to the flange. */
 export const HUB_BACK = 0.004;
 /** The pilot the bell's bore sits on: its radius. */
@@ -112,7 +113,7 @@ export function createAxle(build: Build) {
 					[HOLLOW, NOSE + 0.0026],
 					[HOLLOW + 0.0015, NOSE],
 					[NOSE_THREAD - 0.0025, NOSE],
-					...thread(NOSE_THREAD, NOSE + 0.0014, NUT_FOOT - 0.0036, 0.002),
+					...thread(NOSE_THREAD, NOSE + 0.0014, NUT_FOOT - 0.0036, LOCK_PITCH),
 					[NOSE_THREAD - 0.0018, NUT_FOOT - 0.0031],
 					[NOSE_THREAD - 0.0018, NUT_FOOT - 0.0014],
 					[JOURNAL - 0.0012, NUT_FOOT - 0.0008],
@@ -558,12 +559,15 @@ export function createAxle(build: Build) {
 		// What the upright holds. The seal comes out of its front, and the bearings out of its
 		// back with their spacers, in the order they went in.
 		bearings: [
-			piece(seal, along(-0.05)),
-			piece([...front, vees[0]], along(0.15)),
-			piece(outerSpacer, along(0.18)),
-			piece(innerSpacer, along(0.215)),
-			piece([...rear, vees[1]], along(0.235))
+			piece(seal, along(-0.05), [0.68, 0.87]),
+			piece([...front, vees[0]], along(0.115), [0.78, 1]),
+			piece(outerSpacer, along(0.17), [0.75, 0.98]),
+			piece(innerSpacer, along(0.225), [0.72, 0.96]),
+			piece([...rear, vees[1]], along(0.27), [0.69, 0.94])
 		],
-		fastening: [piece([axleWasher, washerStripe], along(0.39)), piece([axleNut, nutStripe], along(0.415))]
+		fastening: [
+			piece([axleWasher, washerStripe], along(0.425), [0.41, 0.89]),
+			piece([axleNut, nutStripe], along(0.47), [0.36, 0.87])
+		]
 	};
 }

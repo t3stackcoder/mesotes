@@ -352,23 +352,23 @@ export function createLine(build: Build) {
 
 	// The bracket comes off the bearing's ring behind the upright, and the union's parts leave its
 	// tab along the union's axis, each its own way.
-	const OFF = 0.285;
+	const OFF = 0.325;
 	const apart = (reach: number) => new Vector3(reach, 0, OFF);
 	return {
 		// What stays on the caliper: the hose with its fittings, which lifts off the crown, the seal
 		// under the banjo and the one over it, and the bolt through them all.
 		hose: [
 			piece([seat, seatStripe]),
-			piece([seals[0], lowerStripe], along(0.011)),
-			piece([eye, eyeStripe, ...sleeves, hose, label, swivel], along(0.022)),
-			piece([seals[1], upperStripe], along(0.036)),
-			piece([bolt, boltMark, boltStripe], along(0.07))
+			piece([seals[0], lowerStripe], along(0.011), [0.8, 0.98]),
+			piece([eye, eyeStripe, ...sleeves, hose, label, swivel], along(0.022), [0.77, 0.96]),
+			piece([seals[1], upperStripe], along(0.036), [0.74, 0.94]),
+			piece([bolt, boltMark, boltStripe], along(0.07), [0.67, 0.91])
 		],
 		union: [
-			piece([stand], along(OFF)),
-			piece([body, shoulder], apart(0.03)),
-			piece([jam], apart(-0.02)),
-			piece([cap], apart(-0.045))
+			piece([stand], along(OFF), [0.6, 0.92]),
+			piece([body, shoulder], apart(0.03), [0.6, 0.92]),
+			piece([jam], apart(-0.02), [0.6, 0.92]),
+			piece([cap], apart(-0.045), [0.6, 0.92])
 		]
 	};
 }

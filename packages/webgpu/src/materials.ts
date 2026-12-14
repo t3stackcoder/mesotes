@@ -13,7 +13,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import type { SubMesh } from '@babylonjs/core/Meshes/subMesh.js';
 import { RegisterClass } from '@babylonjs/core/Misc/typeStore.js';
 import type { Scene } from '@babylonjs/core/scene.js';
-import { ROOM, SOFTBOXES } from './environment.ts';
+import { FEATHER, ROOM, SOFTBOXES } from './environment.ts';
 import { prune } from './shaders.ts';
 import { dataTexture, type carbonWeave } from './textures.ts';
 
@@ -224,7 +224,7 @@ for (var softbox=0;softbox<${count};softbox++) {
 let along=max(dot(reflected,softboxToward[softbox]),1e-4);
 let across=abs(vec2f(dot(reflected,softboxRight[softbox]),dot(reflected,softboxUp[softbox])))/along;
 let size=softboxSize[softbox];
-let share=vec2f(1.)-smoothstep(0.8*size-spread,size+spread,across);
+let share=vec2f(1.)-smoothstep(${numbers([1 - FEATHER])}*size-spread,size+spread,across);
 let filled=min(4.*size.x*size.y/(3.1416*spread*spread+1e-4),1.);
 lights[softbox]=softboxLight[softbox]*share.x*share.y*filled;
 }
